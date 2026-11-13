@@ -9,6 +9,12 @@ const mission = require('../services/mission');
 
 /** Register this area's tools. `registerToolBound` is mcp.js's error-catching wrapper;
  *  `ctx` carries the helpers mcp.js owns. */
+/** The project a runner belongs to, or undefined (unknown runner → the scope
+ *  resolver then refuses exactly as before). */
+function runnerProjectId(runnerId) {
+  try { const r = runnerId ? require('../services/mission').getRunner(String(runnerId)) : null; return r ? r.project_id : undefined; } catch { return undefined; }
+}
+
 module.exports = function register(registerToolBound, ctx) {
   const {
     resolvePlansScope, currentUser, plansCall, textResult, requirePad, missionActor,
@@ -145,12 +151,14 @@ module.exports = function register(registerToolBound, ctx) {
       description: "Read the server-owned queue for one Mission runner. QUEUE.md is only its generated worker projection; it is never the source of truth.",
       inputSchema: {
         runner_id: z.string().describe('Runner id, from runner_list or runner_create'),
-        project_id: z.string().optional().describe("A Mission project id (from mission_projects); its queue is at <project.folder>/<plans_folder>/QUEUE.md. Refused if it matches nothing, or nothing your key can see."),
+        project_id: z.string().optional().describe("Optional — defaults to the runner's own project. A Mission project id (from mission_projects); its queue is at <project.folder>/<plans_folder>/QUEUE.md. Refused if it matches nothing, or nothing your key can see."),
         folder: z.string().optional().describe("Select a Mission project by its folder (e.g. \"/www2/paddock\"). A folder matching zero or several projects is refused with the candidates."),
       },
     },
     async ({ project_id, folder, runner_id }) => {
-      const scope = await resolvePlansScope(currentUser(), 'queue_read', { project_id, folder });
+      // A runner names exactly one project, so runner_id alone is enough scope —
+      // demanding project_id too was pure friction for every caller (2026-11-14).
+      const scope = await resolvePlansScope(currentUser(), 'queue_read', { project_id: project_id || (!folder ? runnerProjectId(runner_id) : undefined), folder });
       return plansCall(async () => {
         const project = scope.project;
         const runner = mission.getRunner(runner_id);
@@ -176,14 +184,16 @@ module.exports = function register(registerToolBound, ctx) {
       description: "Add plan paths to the server-owned queue with revision CAS. The server assigns item IDs and regenerates QUEUE.md; callers cannot write the projection directly.",
       inputSchema: {
         runner_id: z.string().describe('Runner id, from runner_list or runner_create'),
-        project_id: z.string().optional().describe("A Mission project id; write into its queue. Refused if it matches nothing, or nothing your key can see."),
+        project_id: z.string().optional().describe("Optional — defaults to the runner's own project. A Mission project id; refused if it matches nothing, or nothing your key can see."),
         folder: z.string().optional().describe("Select a Mission project by its folder. A folder matching zero or several projects is refused with the candidates."),
         plans: z.array(z.string()).min(1).describe('Plan paths relative to the project plans folder'),
         revision: z.number().int().describe('Revision returned by queue_read'),
       },
     },
     async ({ project_id, folder, runner_id, plans: planPaths, revision }) => {
-      const scope = await resolvePlansScope(currentUser(), 'queue_write', { project_id, folder });
+      // A runner names exactly one project, so runner_id alone is enough scope —
+      // demanding project_id too was pure friction for every caller (2026-11-14).
+      const scope = await resolvePlansScope(currentUser(), 'queue_write', { project_id: project_id || (!folder ? runnerProjectId(runner_id) : undefined), folder });
       return plansCall(async () => {
         const project = scope.project;
         const runner = mission.getRunner(runner_id);
@@ -209,12 +219,14 @@ module.exports = function register(registerToolBound, ctx) {
       description: "Create the canonical queue and regenerate its worker projection for one Mission runner.",
       inputSchema: {
         runner_id: z.string().describe('Runner id, from runner_list or runner_create'),
-        project_id: z.string().optional().describe("A Mission project id; ensure its queue. Refused if it matches nothing, or nothing your key can see."),
+        project_id: z.string().optional().describe("Optional — defaults to the runner's own project. A Mission project id; ensure its queue. Refused if it matches nothing, or nothing your key can see."),
         folder: z.string().optional().describe("Select a Mission project by its folder. A folder matching zero or several projects is refused with the candidates."),
       },
     },
     async ({ project_id, folder, runner_id }) => {
-      const scope = await resolvePlansScope(currentUser(), 'queue_ensure', { project_id, folder });
+      // A runner names exactly one project, so runner_id alone is enough scope —
+      // demanding project_id too was pure friction for every caller (2026-11-14).
+      const scope = await resolvePlansScope(currentUser(), 'queue_ensure', { project_id: project_id || (!folder ? runnerProjectId(runner_id) : undefined), folder });
       return plansCall(async () => {
         const project = scope.project;
         const runner = mission.getRunner(runner_id);

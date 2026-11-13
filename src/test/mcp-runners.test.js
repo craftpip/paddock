@@ -129,6 +129,25 @@ it('runner_create: one call makes the runner, its session, its queue and queues 
   assert.equal(sends.length, 0, 'nothing is typed into the agent before runner_start');
 });
 
+it('queue_read / queue_write take runner_id alone — the runner already names its project', async () => {
+  // Friction found live 2026-11-14: queue_write {runner_id, plans, revision}
+  // was refused with plan_scope_required although the runner has one project.
+  const read = await call(ORCH, 'queue_read', { runner_id: runnerId });
+  assert.equal(read.isError, false, read.text);
+  const rev = read.json.queue.revision;
+  const w = await call(ORCH, 'queue_write', { runner_id: runnerId, plans: ['03-c.md'], revision: rev });
+  assert.equal(w.isError, false, w.text);
+  assert.ok(w.json.queue.items.some((i) => i.plan === '03-c.md'));
+  // An unknown runner is still refused (no scope is invented for it).
+  const bad = await call(ORCH, 'queue_read', { runner_id: 'run_nope' });
+  assert.equal(bad.isError, true);
+  // Leave the queue as the next tests expect it.
+  const after = await call(ORCH, 'queue_read', { runner_id: runnerId });
+  const item = after.json.queue.items.find((i) => i.plan === '03-c.md');
+  const rm = await call(ORCH, 'agent_queue_remove_item', { runner_id: runnerId, item_id: item.id });
+  assert.equal(rm.isError, false, rm.text);
+});
+
 it('runner_start sends the first plan and the brief says the worker is on it', async () => {
   const r = await call(ORCH, 'runner_start', { runner_id: runnerId });
   assert.equal(r.isError, false, r.text);
