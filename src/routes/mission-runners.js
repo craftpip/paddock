@@ -291,6 +291,8 @@ module.exports = function register(app, ctx) {
         recoveryBudget: req.body.recoveryBudget,
         // Absent key is `undefined` → preserve; explicit null resets to defaults.
         promptTemplates: req.body.promptTemplates,
+        // Plan 130: absent → keep, null → clear, string → set.
+        model: req.body.model,
       });
       res.json({ runner: mission.publicRunner(runner) });
     } catch (e) {

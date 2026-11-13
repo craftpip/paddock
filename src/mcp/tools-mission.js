@@ -90,8 +90,9 @@ module.exports = function register(registerToolBound, ctx) {
       if (session_id) {
         const { session, project } = missionRequireSession(user, 'mission_sessions', session_id);
         const r = await missionCall(() => mission.screen(session.id, lines || 40));
+        const withModel = (() => { try { return mission.withModels([r.session], () => project.agent_name)[0]; } catch { return r.session; } })();
         return textResult({
-          session: missionSessionRow(r.session, project),
+          session: missionSessionRow(withModel, project),
           state: r.state,
           live: r.live,
           screen: r.screen,
@@ -153,7 +154,11 @@ module.exports = function register(registerToolBound, ctx) {
       const marked = (await missionWithLive(() =>
         mission.withAgentBusy(live, (s) => byId.get(s.project_id)?.agent_name)
       )) || live;
-      const capped = marked.slice(0, limit || 50);
+      const cappedRaw = marked.slice(0, limit || 50);
+      // Plan 130: the model pass runs on the capped rows only (one store open
+      // per pad), and a failure costs the field, not the list.
+      let capped = cappedRaw;
+      try { capped = mission.withModels(cappedRaw, (s) => byId.get(s.project_id)?.agent_name); } catch { capped = cappedRaw; }
       return textResult({
         sessions: capped.map((s) => missionSessionRow(s, byId.get(s.project_id))),
         total: marked.length,
@@ -341,6 +346,71 @@ module.exports = function register(registerToolBound, ctx) {
     }
   );
 
+  // --- models (plan 130) ---------------------------------------------------
+  // An orchestrator could not tell which model a worker was on except by
+  // reading the TUI footer off a screen tail, and could not change it at all.
+
+  registerToolBound(
+    'mission_models',
+    {
+      title: 'List the models a Mission agent can run on',
+      description: "Which models a PAD's coding agent can use, from the agent itself (`opencode models --verbose`, run inside the PAD as the pad user). Each model: `id` (provider/model — what mission_session_set_model takes), `name`, `free` (every listed cost is 0), `context`, `toolcall`, `reasoning`, `status`, and `usable` (false + `why` when it cannot call tools or is not active — a coding agent needs tool calls). Pass `session_id` to also get that session's current `model` facts, or `agent`/`project_id` for a PAD. `query` filters id and name BEFORE the cap, so a model is never hidden by the cap. Cached 10 min per PAD (`cached`, `fetchedAt`); `refresh: true` re-reads and refreshes opencode's own catalog. opencode only — codex and claude are pending and refused with `mission_model_unsupported`. The PAD must be running.",
+      inputSchema: {
+        session_id: z.string().optional().describe('A session (from mission_sessions) — returns its PAD\'s models plus the session\'s current model facts'),
+        agent: z.string().optional().describe('PAD name'),
+        project_id: z.string().optional().describe('A Mission project id'),
+        query: z.string().optional().describe('Filter: substring of id or name, e.g. "deepseek" or "free"'),
+        refresh: z.boolean().optional().describe('Re-read now (and refresh opencode\'s models catalog) instead of the 10-minute cache'),
+      },
+    },
+    async ({ session_id, agent, project_id, query, refresh }) => {
+      const user = currentUser();
+      let vm = '';
+      let current;
+      if (session_id) {
+        const { session, project } = missionRequireSession(user, 'mission_models', session_id);
+        vm = project.agent_name;
+        current = mission.withModels([session], () => vm)[0].model;
+        current = { session_id: session.id, ...current };
+      } else if (project_id) {
+        vm = missionRequireProject(user, 'mission_models', project_id).agent_name;
+      } else if (agent) {
+        vm = resolveAgentName(agent).name || agent;
+        requireTool(user, 'mission_models', vm);
+      } else {
+        throw new McpError(ErrorCode.InvalidParams, 'mission_models needs one of session_id, project_id or agent');
+      }
+      const r = await missionCall(() => mission.listModels(vm, { query, refresh: !!refresh }));
+      return textResult({ ...r, ...(current ? { current } : {}) });
+    }
+  );
+
+  registerToolBound(
+    'mission_session_set_model',
+    {
+      title: 'Switch the model a Mission session runs on',
+      description: "Switch a live session to another model WITHOUT losing the conversation, through the agent's own model picker (opencode's `/models`; on resume opencode ignores `-m`, so a relaunch is not a switch). Refused before anything is typed, each with the next step: `mission_session_busy` (a turn is running — retry when `busy:false`), `mission_session_busy_unknown` (could not tell), `mission_permission_pending`, `mission_session_locked` (the human is driving solo), `mission_runner_driving` (a running runner owns this session — use `runner_set_model {runner_id, model}`, applied between plans), `mission_composer_not_empty` (unsent text in the input box — typing would clobber it), `mission_tui_not_ready`, `mission_model_unknown` (with closest ids), `mission_model_unusable`, `mission_model_unsupported` (codex/claude: pending). A session whose TUI is not running is PINNED and starts on the model at its next launch (`applied: \"pinned — applies on next launch\"`). The pin is kept on the session: later relaunches/restarts re-apply it. Success means the TUI shows the model; it is PROVEN by the next reply — read `model.confirmed` in mission_sessions after the next turn (null = no reply yet, true = the reply used it, false = it did not).",
+      inputSchema: {
+        session_id: z.string().describe('Session id from mission_sessions'),
+        model: z.string().describe('provider/model id from mission_models, e.g. "opencode/big-pickle"'),
+      },
+    },
+    async ({ session_id, model }) => {
+      const user = currentUser();
+      const { session, project } = missionRequireSession(user, 'mission_session_set_model', session_id);
+      const r = await missionCall(() => mission.setSessionModel(session.id, model, { actor: missionActor(user) }));
+      return textResult({
+        ok: true,
+        applied: r.applied,
+        ...(r.alreadyOn ? { alreadyOn: true } : {}),
+        ...(r.pane ? { pane: r.pane } : {}),
+        model: r.model,
+        session: missionSessionRow(r.session, project),
+        next: r.next,
+      });
+    }
+  );
+
   // --- the session lifecycle (plan 65 1e) --------------------------------
   // Until these existed, a dead session was a DEAD END for an agent: the tools
   // could resume a conversation (mission_session_start {agent_session_id}) and
@@ -413,6 +483,9 @@ module.exports = function register(registerToolBound, ctx) {
         session: missionSessionRow(r.session, project),
         project,
         state: r.state,
+        // Plan 130: a pinned model is re-applied after the resume (opencode
+        // resumes on the conversation's last model) — say what happened.
+        ...(r.modelReapply ? { modelReapply: r.modelReapply } : {}),
         hint: 'The TUI is starting. mission_sessions {session_id} shows whether it has come up yet — this call does not wait for it.',
       });
     }
@@ -437,6 +510,7 @@ module.exports = function register(registerToolBound, ctx) {
         session: missionSessionRow(r.session, project),
         project: { id: project.id, name: project.name, folder: project.folder, agent: project.agent_name },
         state: r.state,
+        ...(r.modelReapply ? { modelReapply: r.modelReapply } : {}),
         // The folder is the thing that silently goes wrong (a pane in the
         // parent of the folder you asked for), so it is reported rather than
         // left for the caller to discover.

@@ -155,6 +155,8 @@ const READ_TOOLS = new Set([
   'queue_read', 'agent_queue_read',
   // Runner reads (plan 83): inspect runner config, queue, and session state.
   'runner_list', 'runner_get',
+  // Model list (plan 130): which models a pad's agent can use — a read.
+  'mission_models',
   // Code reads (plan 129): a supervisor that can read the agent's narration but
   // not its diff cannot catch its mistakes. This is in the read bucket ONLY
   // because the tool cannot write, cannot run a caller-chosen command, and
@@ -214,6 +216,9 @@ const TOOL_GRANT_FOR = {
   // mission_send rather than the read bucket, and `always` is refused in the
   // handler regardless of what the key may do.
   mission_permission_answer: 'exec',
+  // Switching a session's model types into its live TUI (plan 130) — exec,
+  // like every other verb that writes into a conversation.
+  mission_session_set_model: 'exec',
   // plan_write puts a file into a real workspace, so it rides `exec` with the
   // other verbs that do work — never the read bucket, however harmless "write
   // my own plan down" sounds next to plan_list.
@@ -233,6 +238,8 @@ const TOOL_GRANT_FOR = {
   runner_resume: 'exec',
   runner_remove: 'exec',
   runner_update: 'exec',
+  // Plan 130: choosing the queue's model steers real work in a PAD.
+  runner_set_model: 'exec',
   runner_reconcile: 'exec',
   agent_queue_remove_item: 'exec',
 };
@@ -922,6 +929,9 @@ function missionSessionRow(s, project) {
     // worked on by nobody in our terminal can still be advanced by the poller.
     // It is the last time this row was looked at, and nothing more.
     last_seen_at: s.last_seen_at,
+    // Plan 130: which model, as a FACT from the agent's own store — present
+    // when the caller ran the model pass (withModels); never a screen scrape.
+    ...(s.model && typeof s.model === 'object' ? { model: s.model } : {}),
   };
 }
 

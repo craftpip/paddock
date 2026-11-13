@@ -193,6 +193,8 @@ module.exports = function register(app, ctx) {
       // the row's agent_session_id, so a one-list-spans-folders scope needs no
       // folder) — plan 52 R8(a).
       .then((sessions) => mission.withAgentBusy(sessions, (s) => s.project?.agent_name))
+      // Plan 130: the model facts, computed here once — the page never re-derives them.
+      .then((sessions) => { try { return mission.withModels(sessions, (s) => s.project?.agent_name); } catch { return sessions; } })
       .then((sessions) => res.json({ sessions, projects: all.projects }),
         () => res.json({ sessions: all.sessions, projects: all.projects }));
   });
@@ -218,6 +220,7 @@ module.exports = function register(app, ctx) {
       mission
         .withLiveSessions(mission.listSessions({ projectId: project.id }), project.agent_name)
         .then((sessions) => mission.withAgentBusy(sessions, () => project.agent_name))
+        .then((sessions) => { try { return mission.withModels(sessions, () => project.agent_name); } catch { return sessions; } })
         .then(
           (sessions) => res.json({ sessions }),
           () => res.json({ sessions: mission.listSessions({ projectId: project.id }) })
@@ -282,7 +285,11 @@ module.exports = function register(app, ctx) {
     if (!found) return;
     mission
       .screen(found.session.id, parseInt(req.query.lines, 10) || 40)
-      .then((r) => res.json(r), (e) => missionFail(res, e));
+      .then((r) => {
+        // Plan 130: the model facts for the open session, computed here.
+        try { if (r && r.session) r.session = mission.withModels([r.session], () => found.project.agent_name)[0]; } catch { /* field lost, not the read */ }
+        res.json(r);
+      }, (e) => missionFail(res, e));
   });
 
   app.post('/api/mission/sessions/:id/send', csrfCheck, (req, res) => {
@@ -326,6 +333,26 @@ module.exports = function register(app, ctx) {
     const found = missionSession(req, res);
     if (!found) return;
     mission.restartSession(found.session.id, { actor: missionActorFor(req) }).then((r) => res.json(r), (e) => missionFail(res, e));
+  });
+
+  /** Plan 130: the models this project's agent can use (from the agent itself)
+   *  and switching a session to one. Same service as mission_models /
+   *  mission_session_set_model, so the page and an orchestrator get the same
+   *  refusals for the same states. */
+  app.get('/api/mission/projects/:id/models', (req, res) => {
+    const project = missionProject(req, res);
+    if (!project) return;
+    mission
+      .listModels(project.agent_name, { query: req.query.query || '', refresh: req.query.refresh === '1' })
+      .then((r) => res.json(r), (e) => missionFail(res, e));
+  });
+
+  app.post('/api/mission/sessions/:id/model', csrfCheck, (req, res) => {
+    const found = missionSession(req, res);
+    if (!found) return;
+    mission
+      .setSessionModel(found.session.id, req.body.model, { actor: missionActorFor(req) })
+      .then((r) => res.json(r), (e) => missionFail(res, e));
   });
 
   app.patch('/api/mission/sessions/:id', csrfCheck, (req, res) => {

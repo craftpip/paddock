@@ -133,7 +133,7 @@ Every element carries a stable `msn-*` class so a UI instruction can name the ex
 | Col 1 rail | `msn-col-projects-rail` `msn-col-rail` `msn-rail-head` `msn-rail-body` `msn-rail-btn` `msn-avatar` `msn-avatar-on` `msn-btn-expand` `msn-btn-new-project-mini` |
 | Col 2 | `msn-col-sessions` `msn-sessions` `msn-sessions-body` `msn-new-split` `msn-btn-new-session` `msn-btn-new-caret` `msn-new-menu` `msn-new-menu-infinite` `msn-project-folder` `msn-btn-subfolders` `msn-cap-note` `msn-group-sessions` `msn-group-count` `msn-dot-legend` `msn-history-errors` `msn-history-error` |
 | Col 2 rows | `msn-row-slot` `msn-session-row` (+`msn-row-selected`, `msn-row-shell`, `msn-row-infinite`) `msn-session-dot` `msn-session-label` `msn-session-id` `msn-row-project` `msn-row-actions` `msn-btn-popout` `msn-btn-lock` `msn-btn-runner-config` `msn-btn-runnerify` `msn-btn-close` `msn-history-row` `msn-history-title` `msn-history-meta` `msn-history-hint` |
-| Col 3 | `msn-col-agent` `msn-session-view` `msn-agent-header` `msn-agent-dot` `msn-agent-project` `msn-agent-label` `msn-agent-cwd` `msn-agent-actions` `msn-badge-solo` `msn-btn-relaunch` `msn-btn-restart` `msn-col3-body` `msn-queue-split` `msn-queue-splitter` `msn-terminal-view` `msn-terminal-wrap` `msn-terminal` |
+| Col 3 | `msn-col-agent` `msn-session-view` `msn-agent-header` `msn-agent-dot` `msn-agent-project` `msn-agent-label` `msn-agent-cwd` `msn-agent-actions` `msn-badge-solo` `msn-model` `msn-model-chip` `msn-model-mismatch` `msn-model-picker` `msn-model-search` `msn-model-list` `msn-model-option` `msn-model-confirm` `msn-model-refusal` `msn-model-switch` `msn-model-cancel` `msn-btn-relaunch` `msn-btn-restart` `msn-col3-body` `msn-queue-split` `msn-queue-splitter` `msn-terminal-view` `msn-terminal-wrap` `msn-terminal` |
 | Queue panel | `msn-queue-panel` `msn-queue-header` `msn-queue-toggle` `msn-queue-state` `msn-queue-counts` `msn-runner-status-strip` `msn-runner-tabs` `msn-queue-actions` `msn-queue-body` `msn-queue-feedback` `msn-queue-progress` `msn-queue-items` `msn-queue-item` `msn-queue-item-open` `msn-btn-queue-up` `msn-btn-queue-down` `msn-btn-queue-remove` `msn-queue-path` |
 | Project dialog | `msn-dialog` `msn-dialog-form` `msn-field-name` `msn-field-agent` `msn-field-folder` `msn-field-plans-folder` `msn-input-name` `msn-input-folder` `msn-input-plans-folder` `msn-agent-option` (+`msn-selected`) `msn-stopped-note` `msn-no-agent` `msn-link-create-agent` `msn-folder-chips` `msn-folder-chip` `msn-suggestions` `msn-suggestion-chip` `msn-folder-status` (+`msn-ok`/`msn-warn`) `msn-plans-folder-status` `msn-dup-warning` `msn-btn-submit` `msn-btn-cancel` |
 
@@ -307,6 +307,7 @@ id), cwd and the solo badge, plus `RunnerControls` for an infinite session.
 | Pane not yet verified | "Checking session…"; the terminal attaches only after the pane read |
 | Live, agent running | The terminal |
 | Live, agent exited | The terminal (a shell) and **Relaunch TUI**, which types the driver's `fresh` command into the same tmux session |
+| Any opencode session | A model chip in the header (`msn-model-chip`, from the server's `model` field). Click opens the picker: search, free / context per model, unusable ones disabled. Choosing one asks "Switch this session to X? The conversation continues." and calls `POST …/model`; a refusal (busy, draft in the input box, runner driving) is shown in the picker. A warning dot means the last reply used a different model than the pin |
 | Pane gone | "This session is closed" and **Reopen this conversation**, which restarts the same `tmux_id` with the same `agent_session_id` in the project folder |
 | Reopening | "Reopening…" |
 
@@ -447,6 +448,8 @@ does not move existing files. Resolution, statuses and the MCP scope rules are i
 | GET | `/api/mission/sessions`, `/api/mission/history` | The all-projects aggregates |
 | GET | `/api/mission/sessions/:id` | One session with pane state |
 | POST | `/api/mission/sessions/:id/send`, `/permission`, `/relaunch`, `/restart` | Send text, answer a permission prompt, relaunch the TUI, restart a gone pane |
+| POST | `/api/mission/sessions/:id/model` | Switch the session's model, or pin it for the next launch (plan 130) |
+| GET | `/api/mission/projects/:id/models` | The models the project's agent can use (`?query=`, `?refresh=1`) |
 | PATCH, DELETE | `/api/mission/sessions/:id` | Relabel or toggle `locked`; close (kill pane, delete row) |
 | GET | `/api/agents/:name/mission-folders?path=` | Probe a container path for the project dialog |
 

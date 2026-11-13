@@ -3,6 +3,7 @@ import QueuePanel from './QueuePanel'
 import Splitter from './Splitter'
 import RunnerControls from './RunnerControls'
 import Terminal from './Terminal'
+import ModelChip from './ModelChip'
 import Button from './ui/Button'
 import { useMission } from '../stores/mission'
 import { useToast } from '../lib/toast'
@@ -51,6 +52,7 @@ export default function MissionSessionView({ session, project, agentRunning, que
       <span className="msn-agent-cwd hidden truncate font-mono text-[11px] text-ink-faint md:inline" title={sessionState?.cwd || session.folder}>{sessionState?.cwd || session.folder}</span>
       {session.locked && <span className="msn-badge-solo shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] text-warning">solo</span>}
       <span className="msn-agent-actions ml-auto flex shrink-0 items-center gap-1.5">
+        {session.model && <ModelChip session={session} />}
         {session.runner && <RunnerControls runner={session.runner} onConfigure={onConfigure} />}
         {session.live !== false && !sessionState?.tuiAlive && <Button variant="secondary" size="bare" onClick={() => action(() => relaunch(session.id))} className="msn-btn-relaunch px-2.5 py-1 text-xs text-ink-dim hover:border-accent">{sessionState ? 'Relaunch TUI' : '...'}</Button>}
       </span>

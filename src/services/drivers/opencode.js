@@ -23,6 +23,79 @@ function parseVersion(output) {
   return m ? m[1] : '';
 }
 
+/** A `provider/model` id as opencode prints it in `opencode models`. */
+const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:\/-]*$/;
+
+/** Parse `opencode models --verbose`: each model is a `provider/id` line
+ *  followed by a pretty-printed JSON object. Anything that does not parse is
+ *  skipped rather than guessed at. */
+function parseModelsVerbose(stdout) {
+  const lines = String(stdout || '').split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const head = lines[i].trim();
+    if (!MODEL_ID_RE.test(head) || (lines[i + 1] || '').trim() !== '{') continue;
+    let depth = 0;
+    let j = i + 1;
+    const buf = [];
+    for (; j < lines.length; j++) {
+      const l = lines[j];
+      buf.push(l);
+      for (const ch of l) { if (ch === '{') depth++; else if (ch === '}') depth--; }
+      if (depth === 0) break;
+    }
+    i = j;
+    let m;
+    try { m = JSON.parse(buf.join('\n')); } catch { continue; }
+    const cost = m.cost || {};
+    const nums = [cost.input, cost.output, cost.cache && cost.cache.read, cost.cache && cost.cache.write].filter((v) => v !== undefined);
+    const caps = m.capabilities || {};
+    const status = m.status || 'active';
+    const toolcall = caps.toolcall !== false;
+    const usable = toolcall && status === 'active';
+    out.push({
+      id: head,
+      name: m.name || head,
+      provider: m.providerID || head.split('/')[0],
+      family: m.family || null,
+      free: nums.length > 0 && nums.every((v) => Number(v) === 0),
+      cost: { input: cost.input ?? null, output: cost.output ?? null },
+      context: (m.limit && m.limit.context) || null,
+      output: (m.limit && m.limit.output) || null,
+      toolcall,
+      reasoning: !!caps.reasoning,
+      status,
+      usable,
+      ...(usable ? {} : { why: !toolcall ? 'cannot call tools — a coding agent needs toolcall' : `status is ${status}` }),
+    });
+  }
+  return out;
+}
+
+/** opencode's input box: the bordered block that ends in the `Build · <model>`
+ *  line. Empty when every bordered line above it carries no text. Returns
+ *  true / false, or null when the box is not on screen (cannot tell). */
+function composerEmpty(screen) {
+  const lines = String(screen || '').split('\n');
+  let foot = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (/┃\s+\S.*·/.test(lines[i]) && /Build|Plan|·/.test(lines[i])) { foot = i; break; }
+  }
+  if (foot < 0) return null;
+  for (let i = foot - 1; i >= 0 && i >= foot - 12; i--) {
+    const m = /^\s*┃(.*)$/.exec(lines[i]);
+    if (!m) break;
+    // The composer writes 2 columns after the border. A WIDE pane (120+ cols)
+    // draws a sidebar on the same rows, far to the right ("Connect provider",
+    // "Context"), and that is not a draft — only text that starts near the
+    // border is. Found by the browser test: an attached browser terminal made
+    // the pane wide and every switch was refused as "unsent text".
+    const lead = m[1].length - m[1].trimStart().length;
+    if (m[1].trim() && lead <= 8) return false;
+  }
+  return true;
+}
+
 const OPENCODE = {
   type: 'opencode',
   label: 'Opencode',
@@ -44,7 +117,11 @@ const OPENCODE = {
    *  created with `-c <project folder>`, so every command already runs there —
    *  no path flag is needed (and `opencode` has no `--cwd` to invent one with). */
   tuiLaunch: {
-    fresh: () => OPENCODE.tuiCommand,
+    // Plan 130: `-m` is honoured on a FRESH launch only. On resume opencode
+    // takes the model from the conversation's last user message and ignores
+    // `-m` (verified on 1.19.5), so resume deliberately takes no model —
+    // a pin is re-applied after a resume through the in-TUI picker instead.
+    fresh: ({ model } = {}) => (model && MODEL_ID_RE.test(model) ? `${OPENCODE.tuiCommand} -m ${sq(model)}` : OPENCODE.tuiCommand),
     resume: ({ sessionId }) => `${OPENCODE.tuiCommand} -s ${safeSessionId(sessionId)}`,
     continueLatest: () => `${OPENCODE.tuiCommand} -c`,
   },
@@ -66,6 +143,36 @@ const OPENCODE = {
    *  Used only to judge a store turn that claims "working" but has not moved:
    *  if the pane is live and this is absent, nothing is running it. */
   tuiBusyPattern: /esc\s+interrupt/,
+
+  /** Plan 130: switching the model of a running TUI. opencode's own picker
+   *  is the only switch that sticks (see tuiLaunch.fresh): `/models` opens a
+   *  "Select model" dialog with a search box; typing the model's display name
+   *  and Enter selects it; a reasoning model then asks "Select variant", and
+   *  `Default` + Enter keeps its default. The footer then reads
+   *  `Build · <name>`. Verified on opencode 1.19.5. */
+  models: {
+    supported: true,
+    idPattern: MODEL_ID_RE,
+    listCommand: 'opencode models --verbose',
+    parseList: parseModelsVerbose,
+    composerEmpty,
+    picker: {
+      open: '/models',
+      modelDialog: /Select model/,
+      variantDialog: /Select variant/,
+      variantChoice: 'Default',
+      // The footer is `Build · <model name> <provider name>`. The name must be
+      // followed by the provider (opencode prints its display name, e.g.
+      // "OpenCode" for `opencode`), a wide gap, or the end of the line —
+      // otherwise "Big" would match "Big Pickle" and a prefix of ANOTHER
+      // model's name would read as a successful switch.
+      footerShows: (name, provider = '') => {
+        const esc = (v) => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const after = provider ? `(\\s+${esc(provider)}\\b|\\s{2,}|\\s*$)` : '(\\s{2,}|\\s*$)';
+        return new RegExp(`┃\\s+\\S+\\s+·\\s+${esc(name)}${after}`, 'mi');
+      },
+    },
+  },
 
   /** No gateway/onboard flow — opencode config is created on first run. */
   setupSteps: [],

@@ -723,4 +723,44 @@ function findFreshConversation(agent, folder, sinceIso, excludeIds = []) {
   } catch (e) { return { state: 'unreadable', reason: e.message }; }
 }
 
-module.exports = { StoreError, STORES, locate, readActivity, readTurn, readUsageEvidence, hasConversation, findFreshConversation };
+/** Plan 130: which model each conversation last ran on, from the agent's OWN
+ *  store. opencode records `{providerID, modelID}` on every assistant message
+ *  and `model: {providerID, modelID}` on every user message — the user
+ *  message's model is what a resumed TUI will use for its next turn.
+ *
+ *  Returns Map<sessionId, {lastReply, lastUser} | {unknown: reason}>, where
+ *  each of lastReply/lastUser is `{id: "provider/model", at: ISO}` or null when
+ *  the conversation has no such message yet. A driver this cannot read answers
+ *  `{unknown}` for every id — never an invented model. */
+function readModels(agent, sessionIds) {
+  const out = new Map();
+  const ids = [...new Set((sessionIds || []).filter(Boolean).map(String))];
+  if (typeof agent === 'string') agent = registry.getAgent(agent);
+  const fail = (reason) => { for (const id of ids) out.set(id, { unknown: reason }); return out; };
+  if (!ids.length) return out;
+  if (!agent) return fail('agent not found');
+  if (agent.agent_type !== 'opencode') return fail(`not supported for ${agent.agent_type} yet`);
+  let db;
+  try {
+    db = new Database(path.join(agent.workspace_root, STORES.opencode.rel), { readonly: true, fileMustExist: true });
+  } catch (e) { return fail(`store unreadable: ${e.code || e.message}`); }
+  try {
+    const q = db.prepare(`
+      SELECT
+        json_extract(data, '$.role') AS role,
+        COALESCE(json_extract(data, '$.providerID'), json_extract(data, '$.model.providerID')) AS provider,
+        COALESCE(json_extract(data, '$.modelID'), json_extract(data, '$.model.modelID')) AS model,
+        time_created AS t
+      FROM message WHERE session_id = ? AND json_extract(data, '$.role') = ?
+      ORDER BY time_created DESC, id DESC LIMIT 1`);
+    const pick = (r) => (r && r.provider && r.model ? { id: `${r.provider}/${r.model}`, at: iso(Number(r.t)) } : null);
+    for (const id of ids) {
+      try {
+        out.set(id, { lastReply: pick(q.get(id, 'assistant')), lastUser: pick(q.get(id, 'user')) });
+      } catch (e) { out.set(id, { unknown: `store unreadable: ${e.message}` }); }
+    }
+  } finally { db.close(); }
+  return out;
+}
+
+module.exports = { StoreError, STORES, locate, readActivity, readTurn, readUsageEvidence, hasConversation, findFreshConversation, readModels };

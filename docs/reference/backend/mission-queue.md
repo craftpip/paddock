@@ -185,6 +185,14 @@ column and a bound JavaScript number is stored as a float, so revision 2 reads b
 `2.0`. Compared as strings or with `!==`, the stored and live revisions are never equal, every
 send counts as a new revision and the budget can never run out.
 
+**A runner's model** (`infinite_runners.model`, plan 130) is applied in `dispatchNext` after
+`canDispatch` has allowed the send, which is the one point the worker is proven idle between
+plans. `ensureRunnerModel` switches the worker with `setSessionModel(…, {byRunner: true})` when
+its pin differs. A failed switch withholds the plan, sets the runner `reason` ("Model switch to X
+failed: … — next plan withheld") and is retried at most every 2 minutes, so the picker is not
+re-typed on every pass. A new worker session starts pinned to the runner's model. `null` leaves
+the worker on whatever it runs.
+
 A worker `done` also starts a **fast watch** (`kickRunnerWatch`): every 750 ms, for up to 90
 seconds, it reads the worker's turn from the agent's store and runs an ordinary pass once the
 turn is idle. It decides nothing itself. One fast watch exists per runner generation, so a
@@ -436,7 +444,8 @@ grant), and each calls the same service function as its REST route.
 |---|---|---|
 | `runner_list {project_id?}` | read | Every runner the key can see, as a short brief |
 | `runner_get {runner_id}` | read | The full brief |
-| `runner_create {project_id, name, session_id?, plans?}` | create | `createRunner` (a new worker session unless `session_id`), `setupRunnerQueue`, then queues `plans` |
+| `runner_create {project_id, name, session_id?, plans?, model?}` | create | `createRunner` (a new worker session unless `session_id`), `setupRunnerQueue`, then queues `plans`; `model` is set with `updateRunner` |
+| `runner_set_model {runner_id, model \| null}` | exec | `updateRunner {model}` — the model the queue runs on, applied between plans |
 | `runner_start` | exec | `startRunner` — Run, and the way out of a usage-limit stop |
 | `runner_pause {mode?}` | exec | `pauseRunner` (`before_next_task` / `current_task`) |
 | `runner_reconcile` | exec | `reconcileRunnerOperation` — never re-sends |
@@ -556,7 +565,7 @@ need CSRF.
 |---|---|
 | `GET /api/mission/runners` | Runners for the all-projects view |
 | `GET /api/mission/runners/:id` | One runner with its enriched queue |
-| `PATCH /api/mission/runners/:id` | Name, queue file, timings, budgets, prompt templates; never starts work |
+| `PATCH /api/mission/runners/:id` | Name, queue file, timings, budgets, prompt templates, `model` (absent keeps, `null` clears); never starts work |
 | `POST /api/mission/runners/:id/session` | Create or recover the worker session; enables nothing |
 | `GET /api/mission/runners/:id/queue` | Canonical rows, revision, summary, `execution`, `scheduler` |
 | `POST /api/mission/runners/:id/queue` | Set the queue up |

@@ -61,6 +61,11 @@ async function runnerBrief(runnerId) {
     try {
       const s = mission.getSession(runner.session_id);
       session = { id: s.id, tmux_id: s.tmux_id, conversation_id: s.agent_session_id || null };
+      // Plan 130: the worker's model facts, from the agent's own store.
+      try {
+        const agentName = detail.project ? detail.project.agent_name : null;
+        if (agentName) session.model = mission.withModels([s], () => agentName)[0].model;
+      } catch { /* the field is lost, not the brief */ }
     } catch { session = { id: runner.session_id, missing: true }; }
   }
   const current = items.find((it) => it.status === 'in_progress') || null;
@@ -69,6 +74,8 @@ async function runnerBrief(runnerId) {
     name: runner.name,
     project: detail.project ? { id: detail.project.id, name: detail.project.name, folder: detail.project.folder } : { id: runner.project_id },
     session,
+    // Plan 130: the model this queue runs on (null = the worker keeps its own).
+    model: runner.model || null,
     state: ex.state || null,
     label: ex.label || null,
     reason: ex.reason || null,
@@ -149,17 +156,43 @@ module.exports = function register(registerToolBound, ctx) {
         name: z.string().min(1).max(80).describe('A short name for the runner, e.g. "web fixes"'),
         session_id: z.string().optional().describe('Use this existing session of the project as the worker (omit to start a new one)'),
         plans: z.array(z.string()).optional().describe('Plan paths to queue, in order, e.g. ["01-footer.md", "02-copy.md"]'),
+        model: z.string().optional().describe('provider/model id (from mission_models) the worker runs every plan on; applied between plans. Omit to leave the worker on its own model.'),
       },
     },
-    async ({ project_id, name, session_id, plans }) => {
+    async ({ project_id, name, session_id, plans, model }) => {
       missionRequireProject(currentUser(), 'runner_create', project_id);
-      const runner = await missionCall(() => mission.createRunner({ projectId: project_id, name, sessionId: session_id || undefined, actor: actor() }));
+      let runner = await missionCall(() => mission.createRunner({ projectId: project_id, name, sessionId: session_id || undefined, actor: actor() }));
+      if (model) runner = await missionCall(() => mission.updateRunner(runner.id, { model }));
       await missionCall(() => mission.setupRunnerQueue(runner.id, { actor: actor() }));
       if (plans && plans.length) {
         const rev = (await missionCall(() => mission.readRunnerQueue(runner.id))).queue.revision;
         await missionCall(() => mission.addRunnerQueueItems(runner.id, plans, rev, { actor: actor() }));
       }
       return textResult(await brief(runner.id));
+    }
+  );
+
+  registerToolBound(
+    'runner_set_model',
+    {
+      title: 'Set the model a queue runs on',
+      description: 'Choose the model the runner\'s worker runs its plans on. Applied BETWEEN plans — when the runner is about to send the next plan and the worker is idle, it switches the worker (opencode\'s own model picker, the conversation continues) and then sends; never mid-turn. If the switch fails, that plan is withheld with the reason in runner_get (`reason`), retried every 2 minutes. `model: null` clears it: the worker keeps whatever model it is on. Take ids from mission_models. Read `session.model.confirmed` in runner_get after the next plan starts to see it took. opencode only (codex/claude pending).',
+      inputSchema: {
+        runner_id: z.string(),
+        model: z.string().nullable().describe('provider/model id from mission_models, or null to clear'),
+      },
+    },
+    async ({ runner_id, model }) => {
+      const runner = requireRunner('runner_set_model', runner_id);
+      await missionCall(() => mission.updateRunner(runner.id, { model: model === undefined ? null : model }));
+      const b = await brief(runner.id);
+      const cur = b.session && b.session.model ? b.session.model.pinned : null;
+      return textResult({
+        ...b,
+        modelNext: !model
+          ? 'Cleared — the worker keeps its current model.'
+          : (cur === model ? `The worker is already pinned to ${model}.` : `The worker switches to ${model} before the next plan is sent${b.current ? ` (after ${b.current.plan} finishes)` : ''}.`),
+      });
     }
   );
 

@@ -294,6 +294,19 @@ decisions back into it as you make them.
     when the question is only "is anyone driving right now" — that is
     \`mission_sessions\`, and it is cheaper.
 
+14b. **Choose the model a worker runs on (opencode; codex/claude pending):** every
+    session row carries \`model\` — \`pinned\` (what Paddock keeps it on), \`lastUsed\`
+    (the model of the last reply, from the agent's own store) and \`confirmed\`
+    (true = a reply after the pin used it; null = no reply yet; false = it did not).
+    That field is the answer — a screen tail's footer is NOT how to learn the model.
+    \`mission_models {session_id, query?}\` lists what the PAD can use (\`free\`,
+    \`context\`, \`toolcall\`, \`usable\`). Switch an idle session with
+    \`mission_session_set_model {session_id, model}\` — it refuses mid-turn, on a
+    permission prompt, a solo lock, a draft in the input box, or a session a running
+    runner owns. For a queue use \`runner_set_model {runner_id, model}\`: applied
+    between plans, never mid-turn. Then CHECK \`model.confirmed\` after the next turn
+    instead of assuming.
+
 15. **Run a task as a loop (the \`task_*\` tools, when they are listed):** the loop is
     \`review → build → test → (a failed test earns a hotfix) → commit\`. Bind the task
     first — \`task_submit { …, session_id }\` — because a task with no binding cannot be

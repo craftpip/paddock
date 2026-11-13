@@ -72,6 +72,8 @@ async function ensureRunnerSession(id, { actor = null, origin = 'human', created
         origin,
         createdBy: createdBy || actor,
         idempotencyKey: `runner-bind:${id}:${runner.run_generation}`,
+        // Plan 130: a new worker starts pinned to the runner's model.
+        model: runner.model || null,
       });
       bound = created.session;
       getDb().prepare('UPDATE infinite_runners SET session_id = ?, updated_at = ? WHERE id = ?')

@@ -7,6 +7,7 @@ import { useAgents } from '../stores/agents'
 import Button from './ui/Button'
 import Choice from './ui/Choice'
 import { Input, Select, Textarea } from './ui/Input'
+import { api } from '../lib/api'
 import Switch from './ui/Switch'
 import { TONES } from './ui/tone'
 import SettingsDialog from './SettingsDialog'
@@ -92,6 +93,10 @@ export default function RunnerDialog({ runner, project, session, onClose }) {
   const [compactionGraceMs, setCompactionGraceMs] = useDraftState(draftPrefix + 'compaction', runner?.compaction_grace_ms || 300000)
   const [longCommandThresholdMs, setLongCommandThresholdMs] = useDraftState(draftPrefix + 'long', runner?.long_command_threshold_ms || 1800000)
   const [recoverExited, setRecoverExited] = useDraftState(draftPrefix + 'recover', runner?.recover_exited ?? true)
+  // Plan 130: the model this queue runs on ('' = the worker keeps its own).
+  const [queueModel, setQueueModel] = useState(runner?.model || '')
+  const [modelOptions, setModelOptions] = useState(null)
+  const [modelOptionsError, setModelOptionsError] = useState('')
   const [recoveryBudget, setRecoveryBudget] = useDraftState(draftPrefix + 'recoveryBudget', runner?.recovery_budget || 3)
   const [queueFile, setQueueFile] = useDraftState(draftPrefix + 'queueFile', runner?.queue_file || 'QUEUE.md')
   const [customInstructions, setCustomInstructions] = useDraftState(draftPrefix + 'customInstructions', '')
@@ -284,8 +289,8 @@ export default function RunnerDialog({ runner, project, session, onClose }) {
   const latestResultFor = (event) => cbHistory.find((h) => h.event === event) || null
   const settingsSnapshot = useMemo(() => JSON.stringify({
     name, sessionId, idleGraceMs, minNudgeIntervalMs, noProgressBudget,
-    compactionGraceMs, longCommandThresholdMs, recoverExited, recoveryBudget, queueFile, useExisting,
-  }), [name, sessionId, idleGraceMs, minNudgeIntervalMs, noProgressBudget, compactionGraceMs, longCommandThresholdMs, recoverExited, recoveryBudget, queueFile, useExisting])
+    compactionGraceMs, longCommandThresholdMs, recoverExited, recoveryBudget, queueFile, useExisting, queueModel,
+  }), [name, sessionId, idleGraceMs, minNudgeIntervalMs, noProgressBudget, compactionGraceMs, longCommandThresholdMs, recoverExited, recoveryBudget, queueFile, useExisting, queueModel])
   const initialSettings = useMemo(() => JSON.stringify({
     name: runner?.name || '', sessionId: runner?.session_id || session?.id || '',
     idleGraceMs: runner?.idle_grace_ms || 120000, minNudgeIntervalMs: runner?.min_nudge_interval_ms || 120000,
@@ -294,7 +299,15 @@ export default function RunnerDialog({ runner, project, session, onClose }) {
     recoverExited: runner?.recover_exited ?? true, recoveryBudget: runner?.recovery_budget || 3,
     queueFile: runner?.queue_file || 'QUEUE.md',
     useExisting: !!(runner?.session_id || session?.id),
+    queueModel: runner?.model || '',
   }), [runner, session])
+  useEffect(() => {
+    if (!project?.id || modelOptions) return
+    let gone = false
+    api(`/api/mission/projects/${encodeURIComponent(project.id)}/models`)
+      .then((r) => { if (!gone) setModelOptions(r.models || []) }, (e) => { if (!gone) setModelOptionsError(e?.error || 'Could not read this agent\'s models') })
+    return () => { gone = true }
+  }, [project?.id, modelOptions])
   const customDirty = customInstructions !== initialCustomInstructions
   const dirty = settingsSnapshot !== initialSettings || customDirty || promptsDirty || cbDirty
   const dirtyRef = useRef(dirty)
@@ -351,9 +364,12 @@ export default function RunnerDialog({ runner, project, session, onClose }) {
         queueFile,
         promptTemplates,
       }
-      const savedRunner = editing
+      if (editing) payload.model = queueModel || null
+      let savedRunner = editing
         ? await updateRunner(current.id, payload)
         : await createRunner(payload)
+      // Create has no model field; set it on the new runner right away.
+      if (!editing && queueModel && savedRunner?.id) savedRunner = await updateRunner(savedRunner.id, { model: queueModel })
       if (customDirty) {
         try {
           await updateRunnerQueueCustomInstructions(savedRunner.id, customInstructions, customRevision)
@@ -611,6 +627,15 @@ export default function RunnerDialog({ runner, project, session, onClose }) {
                 </label>
               </div>
             </div>
+
+            <label className="msn-field msn-runner-model flex flex-col gap-1">
+              <span className="msn-field-label text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Model for this queue</span>
+              <Select value={queueModel} onChange={(e) => setQueueModel(e.target.value)} className="msn-select-runner-model" disabled={!modelOptions}>
+                <option value="">Keep the worker's current model</option>
+                {(modelOptions || []).filter((m) => m.usable || m.id === queueModel).map((m) => <option key={m.id} value={m.id}>{m.name}{m.free ? ' · free' : ''}</option>)}
+              </Select>
+              <span className="text-[11px] text-ink-faint">{modelOptionsError || 'Switched between plans, never mid-turn. The conversation continues.'}</span>
+            </label>
 
             <div className="msn-field msn-field-recovery flex items-center gap-2">
               <Switch

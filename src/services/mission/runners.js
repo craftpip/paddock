@@ -381,7 +381,7 @@ function listAllRunners({ allow = null } = {}) {
  *  contract: omitted preserves, explicit null resets to defaults, a complete
  *  object replaces after validation. */
 async function updateRunner(id, { name, idleGraceMs, minNudgeIntervalMs, noProgressBudget,
-  queueFile = undefined, compactionGraceMs, longCommandThresholdMs, recoverExited, recoveryBudget, promptTemplates = undefined }) {
+  queueFile = undefined, compactionGraceMs, longCommandThresholdMs, recoverExited, recoveryBudget, promptTemplates = undefined, model = undefined }) {
   const runner = getRunner(id);
   if (!runner) throw new MissionError('runner_not_found', `Runner ${id} not found`);
   if (queueFile !== undefined) {
@@ -412,6 +412,15 @@ async function updateRunner(id, { name, idleGraceMs, minNudgeIntervalMs, noProgr
   const updates = [];
   const params = [];
   if (name !== undefined) { updates.push('name = ?'); params.push(name); }
+  // Plan 130: the queue's model. null clears it (the worker keeps whatever it
+  // is on). Shape is checked here; whether the pad can use it is checked when
+  // it is applied, between plans, against the pad's own model list.
+  if (model !== undefined) {
+    if (model !== null && !/^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:\/-]*$/.test(String(model))) {
+      throw new MissionError('mission_model_unknown', `"${model}" is not a provider/model id — read mission_models for the ids`);
+    }
+    updates.push('model = ?'); params.push(model === null ? null : String(model));
+  }
   if (idleGraceMs !== undefined) { updates.push('idle_grace_ms = ?'); params.push(idleGraceMs); }
   if (minNudgeIntervalMs !== undefined) { updates.push('min_nudge_interval_ms = ?'); params.push(minNudgeIntervalMs); }
   if (noProgressBudget !== undefined) { updates.push('no_progress_budget = ?'); params.push(noProgressBudget); }

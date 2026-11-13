@@ -132,6 +132,8 @@ function snapshotOf(row, projects) {
     projectName: row.project?.name || project?.name || '',
     agentName: row.project?.agent_name || project?.agent_name || '',
     folder: row.project?.folder || project?.folder || '',
+    // Plan 130: which model, as the server computed it (never re-derived here).
+    model: row.model && typeof row.model === 'object' ? row.model : null,
   }
 }
 
@@ -654,6 +656,8 @@ queue: null,
           openSession: {
             ...s.openSession,
             title: data.session?.title || s.openSession.title,
+            // Plan 130: the model facts follow the detail read, like the title.
+            model: data.session?.model || s.openSession.model || null,
             // Plan 85 §Phase 3: the open session's OWN runner binding, read
             // from the detail response — this is what the terminal header's
             // Run/Pause + queue state render from, so they follow the session

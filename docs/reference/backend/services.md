@@ -55,6 +55,7 @@ assembles the public surface. The code lives in the sibling modules:
 | `runner-queue-api.js` | Queue read (with the execution view), mutations, blocker resolution |
 | `runner-control.js` | Run, pause, resume, remove; boot-time reconciliation |
 | `scheduler.js` | The watcher: observe turns, decide, deliver the next plan |
+| `session-model.js` | Which model a session runs on, the agent's model list, the switch (plan 130) |
 
 The modules reference each other in cycles (a session send consults its runner; a runner starts
 sessions). Two rules keep that safe:
@@ -67,6 +68,89 @@ sessions). Two rules keep that safe:
 
 `mission-exports.test.js` pins the public surface, loads every module first in its own process,
 resolves every identifier to a declaration or import, and fails when a module passes 900 lines.
+
+## Session Models (mission/session-model.js)
+
+An orchestrator, or the page, can read which model a Mission session runs on and switch it
+without losing the conversation (plan 130). opencode only. For codex and claude every read says
+`not supported for <type> yet` and the switch is refused with `mission_model_unsupported`, so a
+model is never guessed.
+
+### How opencode Picks a Model
+
+Verified on opencode 1.19.5:
+
+| Launch | Model used |
+|---|---|
+| `opencode -m provider/model` (fresh) | the `-m` model |
+| `opencode -s <id> -m provider/model` (resume) | the conversation's **last user message** model; `-m` is ignored |
+| `/models` in the running TUI → "Select model" → type the display name → Enter → for a reasoning model "Select variant" → `Default` → Enter | the chosen model, from the next turn on |
+
+So a switch is driven through the picker. It lasts across a relaunch only after one turn has run
+on it, which is why Paddock keeps its own pin and re-applies it.
+
+### The `model` Field
+
+`withModels(rows, agentOf)` stamps every session row in the MCP and REST listings, the session
+detail read and the runner brief's `session`. One store open per PAD
+(`agent-store.readModels`) reads the newest user and assistant message of each conversation.
+
+| Field | Meaning |
+|---|---|
+| `pinned` / `pinnedAt` | the model Paddock keeps this session on (`mission_sessions.model`, `model_pinned_at`), or `null` with `pinnedReason` |
+| `launchedAt` | the last Paddock launch of the TUI (`launched_at`) |
+| `lastUsed` | `{id, at}` of the last reply, from the agent's own store, or `null` with `lastUsedReason` |
+| `confirmed` | `true`: a reply after `pinnedAt` used the pinned model. `false`: one used another model. `null`: no reply since the pin, or nothing pinned |
+
+`resumesOn`, the model of the conversation's last user message, is a non-enumerable property:
+the re-apply step reads it and JSON does not carry it. Right after a switch it still names the
+old model, and a second answer beside `pinned` read as a contradiction.
+
+### Model List
+
+`listModels(agent, {query, refresh})` runs `opencode models --verbose` (plus `--refresh` on
+request) inside the PAD as the pad user and parses each `provider/id` line and its JSON block
+into `{id, name, provider, free, cost, context, output, toolcall, reasoning, status, usable, why?}`.
+`free` means every listed cost is 0. `usable` is false when the model cannot call tools or its
+status is not `active`. The list is cached 10 minutes per PAD. `query` filters id and name before
+the 200 cap. An empty listing is `mission_models_unreadable`, never an empty list.
+
+### The Switch
+
+`setSessionModel(sessionId, model, {actor, byRunner})` refuses before any key is sent, in this
+order:
+
+| Code | When |
+|---|---|
+| `mission_model_unsupported` | not opencode |
+| `mission_model_unknown` | not a `provider/model` id, or not in the PAD's list; `candidates` ranks name matches first |
+| `mission_model_unusable` | `usable: false` |
+| `mission_runner_driving` | a running runner owns the session (skipped when the runner itself switches) |
+| `mission_session_locked` | solo-locked |
+| `mission_session_busy_unknown` | the busy probe could not answer |
+| `mission_session_busy` | a turn is running (store or `esc interrupt` on screen) |
+| `mission_permission_pending` | a permission dialog is open |
+| `mission_tui_not_ready` | the TUI footer is not painted |
+| `mission_composer_not_empty` | text in the input box, or the box is not on screen |
+
+A pane with no TUI (a shell, or gone) only records the pin: `applied: "pinned — applies on next
+launch"`. Otherwise the picker is driven and success requires the footer to read
+`Build · <name> <provider>`. A footer naming another model, or a dialog that never opens, backs
+out with Escape and reports `mission_model_switch_failed` with the step. The pin is written only
+after a confirmed switch.
+
+The input-box check counts only text that starts within 8 columns of the `┃` border. A wide pane
+draws opencode's sidebar on the same rows ("Connect provider", "Context"), far to the right.
+Counting that as a draft refused every switch from a browser-attached terminal.
+
+### Keeping the Pin
+
+`relaunchCommand` passes the pin to a fresh launch (`-m`). After every Paddock launch
+(`startSession` with a model, `relaunchTui`, `restartSession`) `afterLaunch` stamps `launched_at`,
+then `reapplyPinAfterLaunch` drives the picker when the conversation would resume on another
+model, or has no user message yet. The result is returned as `modelReapply`
+(`already` / `reapplied` / `failed` / `not-ready` / `composer-busy` / …) and never thrown,
+because the launch itself succeeded.
 
 ## PAD Discovery (agent-registry.js)
 
@@ -1249,6 +1333,8 @@ the services, never in the tool handlers (no duplication between REST and MCP).
 | `mission_session_start` | Open a session: `msn-*` tmux session at the project folder + the driver's TUI. `idempotency_key` (project-scoped) makes a retried timed-out call return the SAME row with `deduped: true` instead of a second session | `mission.startSession` |
 | `mission_send` | Type into a live session — refuses a dead, shell, solo-locked or permission-parked one, and confirms the pane took it | `mission.sendText` |
 | `mission_permission_answer` | Answer a permission dialog the pane is parked on (`once` / `reject` from an agent; `always` is the human's route) | `mission.answerPermission` |
+| `mission_models` | The models a PAD's agent can use, plus a session's `model` facts (read bucket) | `mission.listModels` — see [Session Models](#session-models-missionsession-modeljs) |
+| `mission_session_set_model` | Switch an idle session's model through the agent's picker, or pin it for the next launch (exec) | `mission.setSessionModel` |
 | `mission_session_close` | End a session deliberately: pane killed, row kept and stamped `endedBy: "closed"`, screen captured first. Refuses `mission_session_dead` rather than re-dating a corpse | `mission.endSession` |
 | `mission_session_relaunch` | Re-launch the TUI in a LIVE pane whose agent process died — keeps the conversation | `mission.relaunchTui` |
 | `mission_session_restart` | Re-create a GONE tmux session with the same id and `agent_session_id`, rooted at the project's folder (checked with `folderExists` first) | `mission.restartSession` |

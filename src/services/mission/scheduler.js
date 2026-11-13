@@ -163,6 +163,11 @@ async function dispatchNext(runnerId, session, project, agent, queue, kind, gen 
   }
 
   try {
+    // Plan 130: the runner's model is applied HERE, between plans, at the one
+    // point the gate above has proven the worker idle — never mid-turn. A
+    // failed switch withholds the plan rather than run it on the wrong model.
+    const onModel = await require('./session-model').ensureRunnerModel(runner, session);
+    if (!onModel.ok) { if (getRunner(runnerId)?.run_generation === gen) setRunnerReason(runnerId, onModel.reason); return; }
     await ensureRunnerIndex(agent, project);
     // Plan 91 §Phase 4: the continuation is the rendered `continue` template —
     // no hardcoded prompt fragments. A misconfigured set or missing context

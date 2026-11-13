@@ -328,6 +328,9 @@ function migrate(db) {
       ended_at TEXT,
       ended_by TEXT,
       idempotency_key TEXT,
+      model TEXT,
+      model_pinned_at TEXT,
+      launched_at TEXT,
       FOREIGN KEY (project_id) REFERENCES mission_projects(id) ON DELETE CASCADE
     );
 
@@ -634,6 +637,12 @@ function migrate(db) {
     ['ended_at', 'TEXT'],
     ['ended_by', 'TEXT'],
     ['idempotency_key', 'TEXT'],
+    // Plan 130: the model Paddock pinned on this session (provider/model), when
+    // it was pinned, and when Paddock last launched the TUI. `confirmed` is
+    // derived from these against the agent store's last reply.
+    ['model', 'TEXT'],
+    ['model_pinned_at', 'TEXT'],
+    ['launched_at', 'TEXT'],
   ]) {
     if (!sessionCols.includes(col)) db.exec(`ALTER TABLE mission_sessions ADD COLUMN ${col} ${decl}`);
   }
@@ -649,6 +658,8 @@ function migrate(db) {
   const runnerCols = db.prepare("PRAGMA table_info(infinite_runners)").all().map(c => c.name);
   for (const [col, decl] of [
     ['queue_file', "TEXT NOT NULL DEFAULT 'QUEUE.md'"],
+    // Plan 130: the model this runner's worker runs on (null = leave it alone).
+    ['model', 'TEXT'],
     ['last_dispatch_at', 'TEXT'],
     ['last_dispatch_revision', 'TEXT'],
     // Plan 86 §Phase 4b: two pause modes need to persist which mode was

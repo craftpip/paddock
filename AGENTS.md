@@ -404,6 +404,11 @@ Rule of thumb: **code logic → `docs/`; agent behavior and operational workflow
 - **vm-manager suites prefixed `/var/padtest-*` (and any test mkdir under
   `/workspace` or `/var`) EACCES from non-root shells**
   ([O45](docs/reference/lessons/operations.md#o45))
+- **opencode ignores `-m` when it RESUMES a conversation (`-s <id>`)** — it takes
+  the model from the conversation's last user message. A model switch is the
+  in-TUI `/models` picker, and Paddock re-applies its pin after every resume
+  (plan 130, `docs/reference/backend/services.md` § Session Models). Never
+  "fix" a model by relaunching with `-m`.
 - **JSX/CSS edits need `cd src/client && npm run build` + `docker restart
   paddock`** — the SPA serves the built bundle from `src/public/`.
 - **A hand-written SVG `d` with a run-together arc flag silently kills the whole

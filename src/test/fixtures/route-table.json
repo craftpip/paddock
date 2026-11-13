@@ -106,6 +106,8 @@
  "POST /api/mission/sessions/:id/permission",
  "POST /api/mission/sessions/:id/relaunch",
  "POST /api/mission/sessions/:id/restart",
+ "GET /api/mission/projects/:id/models",
+ "POST /api/mission/sessions/:id/model",
  "PATCH /api/mission/sessions/:id",
  "DELETE /api/mission/sessions/:id",
  "GET /api/mission/runners",

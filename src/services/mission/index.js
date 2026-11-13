@@ -16,6 +16,7 @@ const runnerPrompts = require('./runner-prompts');
 const runnerQueueApi = require('./runner-queue-api');
 const runnerControl = require('./runner-control');
 const scheduler = require('./scheduler');
+const sessionModel = require('./session-model');
 
 module.exports = {
   resumeQuotaRecovery: runnerControl.resumeQuotaRecovery,
@@ -50,6 +51,10 @@ module.exports = {
   allAgentHistory: sessionLifecycle.allAgentHistory,
   relaunchTui: sessionLifecycle.relaunchTui,
   restartSession: sessionLifecycle.restartSession,
+  // Plan 130: session models.
+  withModels: sessionModel.withModels,
+  listModels: sessionModel.listModels,
+  setSessionModel: sessionModel.setSessionModel,
   sendText: sessionIo.sendText,
   assertStepSession: sessionIo.assertStepSession,
   answerPermission: sessionIo.answerPermission,

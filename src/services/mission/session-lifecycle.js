@@ -131,7 +131,7 @@ async function agentHistory(projectId, { limit = 50, includeSubfolders = false }
  *  claude UUIDs). It ends up in a shell command line. */
 const AGENT_SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
-async function startSession(projectId, { label = '', origin = 'human', cols = 0, rows = 0, agentSessionId = '', createdBy = null, idempotencyKey = '' } = {}) {
+async function startSession(projectId, { label = '', origin = 'human', cols = 0, rows = 0, agentSessionId = '', createdBy = null, idempotencyKey = '', model = null } = {}) {
   // Checked before the PAD is touched at all. The id is typed into the pane's
   // shell as part of the launch command, and typed again on every relaunch.
   // Every agent's conversation ids are plain tokens, so anything else is
@@ -233,16 +233,25 @@ async function startSession(projectId, { label = '', origin = 'human', cols = 0,
   }
   try {
     await padTmux.createSession(project.agent_name, session.tmux_id, { cwd: project.folder, cols, rows });
+    // Plan 130: a pin given at start (a runner's model) is recorded before the
+    // TUI comes up, then applied once it is ready — opencode launched with
+    // `-s <id>` ignores `-m`, so the picker is the only switch that sticks.
+    if (model) {
+      getDb().prepare('UPDATE mission_sessions SET model = ?, model_pinned_at = ? WHERE id = ?').run(String(model), new Date().toISOString(), session.id);
+    }
     await padTmux.sendCommand(project.agent_name, session.tmux_id, launch);
+    stampLaunched(session.id);
   } catch (e) {
     // A launch that never happened must not leave a row behind.
     try { await padTmux.killSession(project.agent_name, session.tmux_id); } catch {}
     deleteSession(session.id);
     throw e instanceof MissionError ? e : new MissionError('mission_session_start_failed', e.message, 500);
   }
+  let modelReapply = null;
+  if (model) modelReapply = await afterLaunch(getSession(session.id), createdBy);
   const state = await padTmux.paneState(project.agent_name, session.tmux_id);
   audit(project, 'session_start', { actor: createdBy, session, details: origin });
-  return { session: getSession(session.id), state };
+  return { session: getSession(session.id), state, ...(modelReapply ? { modelReapply } : {}) };
 }
 
 /** The command that brings a row's conversation back. A minted claude id
@@ -250,13 +259,29 @@ async function startSession(projectId, { label = '', origin = 'human', cols = 0,
  *  so a relaunch before that must start it fresh under the SAME id —
  *  `claude -r <id>` on an id with no transcript fails. "Absent" is acted on
  *  only when the store positively says so; an unreadable store keeps resume. */
-function relaunchCommand(driver, project, conversationId) {
-  if (!conversationId) return driver.tuiLaunch.fresh({ cwd: project.folder });
+function relaunchCommand(driver, project, conversationId, model = null) {
+  // Plan 130: a pin rides a FRESH launch as `-m`; a resume ignores `-m` in
+  // opencode, so the pin is re-applied after it (reapplyPinAfterLaunch).
+  if (!conversationId) return driver.tuiLaunch.fresh({ cwd: project.folder, model });
   if (typeof driver.tuiLaunch.freshWithId === 'function'
     && require('../agent-store').hasConversation(project.agent_name, conversationId) === false) {
-    return driver.tuiLaunch.freshWithId({ sessionId: conversationId, cwd: project.folder });
+    return driver.tuiLaunch.freshWithId({ sessionId: conversationId, cwd: project.folder, model });
   }
   return driver.tuiLaunch.resume({ sessionId: conversationId, cwd: project.folder });
+}
+
+/** Plan 130: every Paddock launch is stamped, so `model.confirmed` can tell a
+ *  reply from THIS launch from one before it; a resume with a pin then puts the
+ *  pin back through the picker (opencode resumes on the last user message's
+ *  model). The re-apply is reported, never thrown — the launch succeeded. */
+function stampLaunched(sessionId) {
+  try { getDb().prepare('UPDATE mission_sessions SET launched_at = ? WHERE id = ?').run(new Date().toISOString(), String(sessionId)); } catch {}
+}
+async function afterLaunch(session, actor) {
+  stampLaunched(session.id);
+  if (!session.model || !session.agent_session_id) return null;
+  try { return await require('./session-model').reapplyPinAfterLaunch(session.id, { actor }); }
+  catch (e) { return { state: 'failed', step: e.message }; }
 }
 
 /** Re-launch the TUI in a session whose TUI exited (the pane dropped back to
@@ -273,7 +298,7 @@ async function relaunchTui(sessionId, { actor = null, beforeLaunch = null } = {}
   }
   // Back to the SAME conversation when the row remembers one — relaunching a
   // resumed session into a fresh TUI would quietly orphan the history.
-  const launch = relaunchCommand(driver, project, session.agent_session_id);
+  const launch = relaunchCommand(driver, project, session.agent_session_id, session.model || null);
   // The pane is not always rooted at the project folder: a tmux session that
   // was killed and then recreated (a terminal attaching to it re-creates it)
   // comes up in the PAD's default directory, and the agent would quietly work
@@ -284,7 +309,8 @@ async function relaunchTui(sessionId, { actor = null, beforeLaunch = null } = {}
   if (beforeLaunch) beforeLaunch();
   await padTmux.sendCommand(vmName, session.tmux_id, cmd);
   audit(project, 'session_relaunch', { actor, session });
-  return { session: getSession(session.id), state: await padTmux.paneState(vmName, session.tmux_id) };
+  const modelReapply = await afterLaunch(session, actor);
+  return { session: getSession(session.id), state: await padTmux.paneState(vmName, session.tmux_id), ...(modelReapply ? { modelReapply } : {}) };
 }
 
 /** Bring a session whose pane is GONE back — same row, same tmux name, same
@@ -315,17 +341,18 @@ async function restartSession(sessionId, { actor = null, beforeLaunch = null } =
   if (beforeLaunch) beforeLaunch();
   if (state.live) await padTmux.killSession(vmName, session.tmux_id);
   await padTmux.createSession(vmName, session.tmux_id, { cwd: project.folder });
-  const launch = relaunchCommand(driver, project, session.agent_session_id);
+  const launch = relaunchCommand(driver, project, session.agent_session_id, session.model || null);
   if (beforeLaunch) beforeLaunch();
   await padTmux.sendCommand(vmName, session.tmux_id, launch);
   touchSession(session.id);
+  const modelReapply = await afterLaunch(session, actor);
   // The resurrection clears the death (plan 65 1b). The liveness pass would do
   // this on the next read, but the row handed back HERE is read immediately —
   // and a row that says `endedAt` and `live: true` at the same time is a
   // contradiction the caller cannot resolve.
   clearEnded([session.id]);
   audit(project, 'session_restart', { actor, session, details: session.agent_session_id ? 'resumed conversation' : 'new conversation (row has no agent session id)' });
-  return { session: getSession(session.id), state: await padTmux.paneState(vmName, session.tmux_id) };
+  return { session: getSession(session.id), state: await padTmux.paneState(vmName, session.tmux_id), ...(modelReapply ? { modelReapply } : {}) };
 }
 
 /** Plan 117: make sure the project's pad has the runner MCP surface
