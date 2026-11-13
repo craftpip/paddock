@@ -88,6 +88,28 @@ describe('runner exact turn observation', () => {
     message('a', 'assistant', { parentID: 'u', error: { name: 'MessageAbortedError' }, time: { completed: at + 2 } }, at + 1);
     assert.equal(readTurn(agent, 's').outcome, 'error');
   });
+  it('a turn the provider ABANDONED (closed, 0 tokens, no parts, no finish, no error) is a terminal error, not "possibly compacting"', () => {
+    // The captured shape, live 2026-11-14 (opencode free quota, steam-gallery):
+    // held ~15 min, then closed with nothing in it. It read `unknown` for ever,
+    // so Run refused the idle worker with "Turn-completion signal unavailable".
+    const empty = { parentID: 'u', tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }, time: { created: at + 1, completed: at + 900000 } };
+    message('u', 'user');
+    message('a', 'assistant', empty, at + 1);
+    const t = readTurn(agent, 's');
+    assert.equal(t.state, 'idle');
+    assert.equal(t.outcome, 'error', 'explicit recovery only — never automatic continuation');
+    assert.match(t.reason, /no output/);
+    // Twin 1: a compaction summary with the same emptiness stays unknown.
+    db.prepare('UPDATE message SET data = ? WHERE id = ?').run(JSON.stringify({ role: 'assistant', ...empty, summary: true }), 'a');
+    assert.equal(readTurn(agent, 's').state, 'unknown');
+    // Twin 2: a closed step that DID produce tokens is not "abandoned".
+    db.prepare('UPDATE message SET data = ? WHERE id = ?').run(JSON.stringify({ role: 'assistant', ...empty, tokens: { input: 900, output: 40 } }), 'a');
+    assert.equal(readTurn(agent, 's').state, 'unknown');
+    // Twin 3: an empty step with a part (e.g. reasoning just landed) is not abandoned.
+    db.prepare('UPDATE message SET data = ? WHERE id = ?').run(JSON.stringify({ role: 'assistant', ...empty }), 'a');
+    part('p', 'a', { type: 'reasoning', text: 'hmm' });
+    assert.equal(readTurn(agent, 's').state, 'unknown');
+  });
   it('unsupported drivers or unreadable stores are unknown, never guessed idle', () => {
     assert.equal(readTurn({ ...agent, agent_type: 'codex' }, 's').state, 'unknown');
     assert.equal(readTurn({ ...agent, workspace_root: root + '/missing' }, 's').state, 'unknown');

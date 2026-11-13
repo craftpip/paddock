@@ -696,6 +696,18 @@ function readTurn(agent, sessionId) {
         if (running || !data.time?.completed || data.finish === 'tool-calls') return { ...base, state: 'working', reason: 'Waiting for current turn' };
         if (data.error) return { ...base, state: 'idle', outcome: 'error', reason: 'Worker turn interrupted or failed — explicit recovery required' };
         if (data.finish === 'stop' && !data.summary) return { ...base, state: 'idle', reason: 'Current turn completed' };
+        // A step opencode CLOSED with nothing in it — no parts, every token
+        // count 0, no finish, no error, not a compaction summary — is a turn the
+        // provider abandoned (captured 2026-11-14: a free-quota stop held the
+        // request ~15 min, then closed it empty). It is not "possibly
+        // compacting" (a compaction carries `summary`, parts or tokens), and
+        // reading it `unknown` refused Run for an idle worker for ever. Same
+        // outcome as an aborted turn: explicit recovery, never auto-continue.
+        const tok = data.tokens || {};
+        const zero = [tok.input, tok.output, tok.reasoning, tok.cache && tok.cache.read, tok.cache && tok.cache.write].every((v) => v === undefined || Number(v) === 0);
+        if (!data.finish && !data.summary && rows.length === 0 && data.tokens && zero) {
+          return { ...base, state: 'idle', outcome: 'error', reason: 'Worker turn ended with no output (0 tokens, no finish) — the provider dropped it (often a usage limit); explicit recovery required' };
+        }
         return { ...base, state: 'unknown', reason: 'Turn-completion signal unavailable (possibly compacting)' };
       })();
     } finally { db.close(); }
