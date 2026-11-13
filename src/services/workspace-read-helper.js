@@ -481,6 +481,20 @@ function opGit(q) {
       break;
   }
   const r = runGit(args, cwd);
+  // `git diff HEAD` never shows UNTRACKED files, so a review of "what changed"
+  // was silent about every new file (live 2026-11-14: the worker's new
+  // auth.py came back as an empty diff). Name them, under the same path
+  // limits and the same secret rule, so an empty diff is never read as "no
+  // new code".
+  let untracked = null;
+  if (verb === 'diff' && !ref) {
+    const u = runGit(['ls-files', '--others', '--exclude-standard', '-z', '--', ...(paths.length ? paths : [topReal])], cwd);
+    if (u.exitCode === 0) {
+      const all = u.stdout.split('\0').filter(Boolean);
+      const shown = all.filter((f) => !secretReason(path.join(topReal, f)));
+      untracked = { files: shown.slice(0, 200), total: shown.length, truncated: shown.length > 200, ...(all.length > shown.length ? { secretSkipped: all.length - shown.length } : {}) };
+    }
+  }
   return {
     cwd: q.cwd,
     repo: topReal,
@@ -491,6 +505,10 @@ function opGit(q) {
     truncated: !!r.truncated,
     ...(r.timedOut ? { timedOut: true } : {}),
     ...(verb === 'diff' || verb === 'show' ? { excluded: DENY_FILES.concat(DENY_DIRS.map((d) => `${d}/`)) } : {}),
+    ...(untracked && untracked.total ? {
+      untracked,
+      note: `${untracked.total} untracked file(s) are NOT in this diff (git never diffs them) — read them with action "read"`,
+    } : {}),
   };
 }
 

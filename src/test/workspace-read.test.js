@@ -384,3 +384,26 @@ test('grep: a [abc] glob class works, and zero files searched is said out loud',
   // Positive twin: a search that did run carries no such flag.
   assert.ok(!('searchedNothing' in hit));
 });
+
+test('git diff names UNTRACKED files instead of an empty diff that reads as "nothing new"', gitOpt, () => {
+  const fresh = path.join(repo, 'new_module.py');
+  fs.writeFileSync(fresh, 'print(1)\n');
+  fs.writeFileSync(path.join(repo, '.env.local'), 'X=1\n');
+  try {
+    const only = run({ action: 'git', cwd: repo, git: 'diff', paths: ['new_module.py'] });
+    assert.ifError(only.error);
+    assert.strictEqual(only.stdout, '', 'git itself shows nothing for it');
+    assert.deepStrictEqual(only.untracked.files, ['new_module.py']);
+    assert.match(only.note, /NOT in this diff/);
+    const all = run({ action: 'git', cwd: repo, git: 'diff' });
+    assert.ok(all.untracked.files.includes('new_module.py'));
+    assert.ok(!all.untracked.files.some((f) => f.includes('.env')), 'secrets are not named');
+    assert.strictEqual(all.untracked.secretSkipped, 1);
+    // Positive twin: with nothing untracked there is no note.
+    fs.unlinkSync(fresh); fs.unlinkSync(path.join(repo, '.env.local'));
+    const clean = run({ action: 'git', cwd: repo, git: 'diff' });
+    assert.ok(!('untracked' in clean));
+  } finally {
+    for (const f of [fresh, path.join(repo, '.env.local')]) { try { fs.unlinkSync(f); } catch {} }
+  }
+});

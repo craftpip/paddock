@@ -2011,6 +2011,9 @@ matches is a confirmed absence over everything in scope, and `truncated: true` m
 more. A grep that searched **no** file (a `glob` that matched no name) adds `searchedNothing: true`
 and a `note` saying it is not a confirmed absence. `glob` matches the file name and supports `*`,
 `?` and `[abc]` / `[a-z]` / `[!x]`. `diff` without `ref` is the uncommitted work (`diff HEAD`); `show` without `ref` is `HEAD`.
+git never diffs untracked files, so `diff` without `ref` also lists them under the same path
+limits (`untracked: {files, total, truncated}`, secret-shaped names skipped and counted) with a
+`note`. An empty `stdout` there is not "no new code".
 A stopped PAD is refused before any `docker exec`, with `plan_list` as the next step.
 
 Roots, containment, the secret denylist and the git hardening are in
