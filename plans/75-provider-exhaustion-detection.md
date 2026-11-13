@@ -673,3 +673,25 @@ change 74 before anything is built.**
 - [ ] **The Go notice itself still uncaptured.** Until it is, this plan proves a
       dead-on-arrival turn is detectable; it does **not** prove a *subscription*
       check exists, and `FreeUsageLimitError` is disproven as one.
+
+## Capture 2026-11-14 — opencode free DeepSeek quota, live steam-gallery runner
+
+The user reported the worker "ran out of usage limit"; Paddock still showed the
+runner `Running — Turn-completion signal unavailable (possibly compacting)`.
+
+- Model: `opencode/deepseek-v4.1-flash-free`, opencode 1.19.5, pad `pad-opencode-proj`,
+  conversation `ses_e296f89ceffeYepZNIJ0hiDcaS`, plan 06 in progress.
+- Store: the last assistant message `msg_1d6b43172001AUZHoJ6RHnZByc` has
+  `tokens: all 0`, **no parts**, no `finish`, no `error`, `time.created` 20:58:15Z,
+  `time.completed` 21:13:10Z — the provider held the request ~15 min and opencode
+  closed it silently. The three before it finished with `tool-calls`.
+- Screen at 21:13:26Z: no "Free usage exceeded" status line and no "Free limit
+  reached" modal — only `▣ Build · DeepSeek V4.1 Flash Free` with no duration.
+  The notice (if shown) was during the 15-min hold, which overlapped a webui
+  restart at ~21:07Z, so `observeRunnerUsage` may have missed its window.
+- `~/.local/share/opencode/log/opencode.log` is 150 bytes from Oct 20 — opencode
+  does not log this.
+- Candidate signal (NOT yet adopted; services.md says an empty assistant message
+  alone is not proof): zero-token, zero-part assistant message with no `finish`
+  whose `completed − created` is minutes long, on a free model. Pair it with the
+  screen notice before trusting it.
