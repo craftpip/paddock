@@ -452,6 +452,9 @@ grant), and each calls the same service function as its REST route.
 | `runner_remove` | exec | `removeRunner`; the session is kept |
 | `agent_queue_remove_item {item_id, revision?}` | exec | `removeRunnerQueueItem` |
 
+`queue_write {runner_id, plans, revision}` (project defaults to the runner's own) answers with
+the same brief plus `added`, not the raw execution view.
+
 Every result is one shape, the **runner brief**: `state`, `label`, `reason`, `banner`,
 `revision`, `counts`, `current`, `blocked: [{item_id, plan, question}]`, every item (`status`
 `new` / `in_progress` / `need_input` / `done`), `can.*` (true, or the server's reason it is not:

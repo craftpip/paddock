@@ -198,16 +198,12 @@ module.exports = function register(registerToolBound, ctx) {
         const project = scope.project;
         const runner = mission.getRunner(runner_id);
         if (!runner || runner.project_id !== project.id) throw new plans.PlansError('runner_not_found', `Runner ${runner_id} does not belong to this project.`);
-        const detail = await mission.addRunnerQueueItems(runner.id, planPaths, revision, { actor: missionActor(currentUser()) });
-        return textResult({
-          agent: scope.padName,
-          project_id: project.id,
-          project: project.name,
-          folder: project.folder,
-          plans_folder: project.plans_folder || 'plans',
-          runner_id: runner.id,
-          queue: detail.queue,
-        });
+        await mission.addRunnerQueueItems(runner.id, planPaths, revision, { actor: missionActor(currentUser()) });
+        // The runner brief, the same shape runner_get returns — not the raw
+        // execution view, whose every action/reason and scheduler internals
+        // made "added one plan" a ~150-line answer in a model's context.
+        const brief = await require('./tools-runners').runnerBrief(runner.id);
+        return textResult({ agent: scope.padName, added: planPaths, ...brief });
       });
     }
   );

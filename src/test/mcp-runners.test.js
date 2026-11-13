@@ -137,7 +137,11 @@ it('queue_read / queue_write take runner_id alone — the runner already names i
   const rev = read.json.queue.revision;
   const w = await call(ORCH, 'queue_write', { runner_id: runnerId, plans: ['03-c.md'], revision: rev });
   assert.equal(w.isError, false, w.text);
-  assert.ok(w.json.queue.items.some((i) => i.plan === '03-c.md'));
+  assert.ok(w.json.items.some((i) => i.plan === '03-c.md'), 'answers with the runner brief');
+  assert.deepEqual(w.json.added, ['03-c.md']);
+  assert.ok(typeof w.json.revision === 'number' && w.json.next, 'revision and next, like runner_get');
+  assert.ok(!('execution' in w.json) && !('scheduler' in w.json), 'not the raw execution view');
+  assert.ok(w.text.length < 6000, `compact: ${w.text.length} chars`);
   // An unknown runner is still refused (no scope is invented for it).
   const bad = await call(ORCH, 'queue_read', { runner_id: 'run_nope' });
   assert.equal(bad.isError, true);
