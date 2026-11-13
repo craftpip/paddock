@@ -57,6 +57,13 @@ function runFile(file) {
 // fixture's build files into the real instances directory. Every file was
 // green both times. So: note what exists before, and fail the file after which
 // something new appears.
+// Only PADDOCK's own namespace counts. The host runs other projects (AGENTS.md:
+// `niyu-*` and anything not `paddock` / `pad-*` is not ours), and one of them
+// recreating its container mid-run (`a6e6d1a41a8e_niyu-main-website-1`, a
+// Compose recreate name) failed whichever test file happened to be running.
+// Every leak this check has caught was in our namespace (`pad-input`).
+const PREFIX = process.env.CONTAINER_PREFIX || 'pad';
+const OURS = new RegExp(`^(?:[0-9a-f]{12}_)?(?:${PREFIX.replace(/[^\w-]/g, '')}|paddock)`, 'i');
 function footprint() {
   const seen = new Set();
   try {
@@ -64,7 +71,7 @@ function footprint() {
   } catch { /* no instances dir here: nothing to watch */ }
   for (const [kind, args] of [['container', ['ps', '-a', '--format', '{{.Names}}']], ['network', ['network', 'ls', '--format', '{{.Name}}']], ['image', ['images', '--format', '{{.Repository}}:{{.Tag}}']]]) {
     try {
-      for (const n of execFileSync('docker', args, { timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'] }).toString().split('\n')) if (n.trim()) seen.add(`${kind} ${n.trim()}`);
+      for (const n of execFileSync('docker', args, { timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'] }).toString().split('\n')) if (n.trim() && OURS.test(n.trim())) seen.add(`${kind} ${n.trim()}`);
     } catch { /* docker not reachable from here: only the directory is watched */ }
   }
   return seen;
