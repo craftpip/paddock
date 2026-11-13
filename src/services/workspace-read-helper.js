@@ -474,10 +474,12 @@ function opGit(q) {
     }
     case 'diff':
       // No ref: everything not yet committed (working tree + index vs HEAD).
-      args = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--stat', '--patch', ref || 'HEAD', ...spec(true)];
+      // `stat: true` is the cheap first look — the file list and counts only —
+      // because a whole-folder patch is easily more than a model's context.
+      args = ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--stat', ...(q.stat ? [] : ['--patch']), ref || 'HEAD', ...spec(true)];
       break;
     case 'show':
-      args = ['show', '--no-color', '--no-ext-diff', '--no-textconv', '--stat', '--patch', ref || 'HEAD', ...spec(true)];
+      args = ['show', '--no-color', '--no-ext-diff', '--no-textconv', '--stat', ...(q.stat ? ['--format=%h %an %ad%n%s%n'] : ['--patch']), ref || 'HEAD', ...spec(true)];
       break;
   }
   const r = runGit(args, cwd);

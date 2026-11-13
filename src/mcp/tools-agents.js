@@ -205,6 +205,7 @@ module.exports = function register(registerToolBound, ctx) {
         ref: z.string().optional().describe('git log/diff/show: a commit, branch, tag or range (HEAD~1, main..feature). diff without ref = uncommitted changes; show without ref = HEAD'),
         limit: z.number().int().optional().describe('git log: number of commits (default 20, max 100)'),
         paths: z.array(z.string()).optional().describe('git log/diff/show: limit to these files/folders (relative to cwd or absolute)'),
+        stat: z.boolean().optional().describe('git diff/show: only the file list and line counts, no patch — the cheap first look before reading patches file by file'),
       },
     },
     async (args) => {

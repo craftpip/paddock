@@ -407,3 +407,14 @@ test('git diff names UNTRACKED files instead of an empty diff that reads as "not
     for (const f of [fresh, path.join(repo, '.env.local')]) { try { fs.unlinkSync(f); } catch {} }
   }
 });
+
+test('git diff/show stat:true returns the summary without the patch', gitOpt, () => {
+  const d = run({ action: 'git', cwd: repo, git: 'diff', stat: true });
+  assert.match(d.stdout, /a\.txt\s+\|/);
+  assert.ok(!/^\+uncommitted/m.test(d.stdout), 'no patch lines');
+  const full = run({ action: 'git', cwd: repo, git: 'diff' });
+  assert.match(full.stdout, /^\+uncommitted/m, 'positive twin: the full diff has the patch');
+  const sh = run({ action: 'git', cwd: repo, git: 'show', ref: 'HEAD', stat: true });
+  assert.match(sh.stdout, /second/);
+  assert.ok(!/^\+two/m.test(sh.stdout));
+});

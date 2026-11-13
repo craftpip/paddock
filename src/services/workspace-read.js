@@ -78,7 +78,7 @@ function buildPayload(args, roots) {
   const q = { action: a.action, roots };
   if (a.action === 'git') {
     if (!a.cwd) throw new Error('cwd is required for action "git" (the repository folder inside the PAD, e.g. a Mission project folder)');
-    Object.assign(q, { cwd: a.cwd, git: a.git, ref: a.ref, limit: a.limit, paths: a.paths });
+    Object.assign(q, { cwd: a.cwd, git: a.git, ref: a.ref, limit: a.limit, paths: a.paths, stat: !!a.stat });
   } else {
     if (!a.path) throw new Error(`path is required for action "${a.action}" (an absolute path inside the PAD)`);
     q.path = a.path;

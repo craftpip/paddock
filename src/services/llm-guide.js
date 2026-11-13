@@ -249,7 +249,9 @@ decisions back into it as you make them.
 7. **Check what a coding agent actually changed:** \`workspace_read\` — what the agent
    SAYS it did (\`plan_activity\`) is a claim; the diff is the fact. Take the project
    \`folder\` from \`mission_projects\`, then \`{action:"git", git:"log", cwd: folder}\` →
-   \`{git:"show", ref:"<hash>"}\` (or \`git:"diff"\` for uncommitted work) →
+   \`{git:"show", ref:"<hash>"}\` (or \`git:"diff"\` for uncommitted work; pass \`stat:true\`
+   first for the file list — a whole-folder patch can exceed your context — and read
+   \`untracked\`: new files are never in a diff) →
    \`{action:"grep", path: folder, pattern}\` / \`{action:"read", path, from, lines}\`.
    Every result is capped and says \`truncated\`; a grep with \`truncated:false\` and no
    matches is a confirmed absence. It reads only the PAD's workspace dir and its Mission

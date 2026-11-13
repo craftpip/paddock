@@ -2013,7 +2013,9 @@ and a `note` saying it is not a confirmed absence. `glob` matches the file name 
 `?` and `[abc]` / `[a-z]` / `[!x]`. `diff` without `ref` is the uncommitted work (`diff HEAD`); `show` without `ref` is `HEAD`.
 git never diffs untracked files, so `diff` without `ref` also lists them under the same path
 limits (`untracked: {files, total, truncated}`, secret-shaped names skipped and counted) with a
-`note`. An empty `stdout` there is not "no new code".
+`note`. An empty `stdout` there is not "no new code". `stat: true` on `diff` / `show` returns
+the file list and line counts without the patch, the cheap first look before reading patches
+one path at a time.
 A stopped PAD is refused before any `docker exec`, with `plan_list` as the next step.
 
 Roots, containment, the secret denylist and the git hardening are in
