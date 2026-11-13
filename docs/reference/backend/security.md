@@ -255,6 +255,32 @@ For `destroy` the entry's parent is what must resolve inside the folder, because
 renaming a symlink acts on the link and not on what it points at. A link inside the PAD can
 therefore be removed, but nothing can be deleted through it.
 
+### Container-Scope Code Reads
+
+`workspace_read` (MCP, `src/services/workspace-read.js` + `workspace-read-helper.js`) is in the
+read bucket, so a key with scope `read` may use it. It is there only because it cannot write, cannot
+run a caller-chosen command, and refuses secret-shaped files. If any of those stops being true, it
+leaves the read bucket.
+
+The server computes the **readable roots** and the caller cannot widen them: the PAD's effective
+workspace dir plus every Mission project folder on that PAD, never `/`. The driver's data dir is not a
+root, even when the workspace dir sits inside it (`/root/.opencode` holds `auth.json`).
+
+The helper runs inside the PAD (`docker exec -i [-u PUID:PGID] <pad> node -e <source>`, request as
+JSON on stdin) and makes every decision that depends on what a path really is:
+
+| Check | Rule |
+|-------|------|
+| Lexical containment | The literal path must be under a root, checked before the filesystem is touched, so a path outside the roots answers `outside` whether or not it exists |
+| Real-path containment | `realpath` of the target must be under a root, so a symlink pointing out is refused and the error names the real target |
+| Walks | `list` and `grep` never follow a symlinked directory; `grep` skips symlinked files and counts them |
+| Secret denylist | `.env`, `.env.*` (but not `.env.example`/`.sample`/`.template`/`.dist`), `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`, `id_ecdsa*`, `id_dsa*`, `.netrc`, `.git-credentials`, `.npmrc`, `.pypirc`, `auth.json`, `credentials*`, `secrets.*`, `*.sqlite`, `*.sqlite3`, `*.db`, and anything under `.ssh/`, `.gnupg/`, `.aws/`, `.docker/`, `.kube/`. Refused on read, skipped by grep, excluded from git patches by pathspec; a listing still names them with `secret: true` |
+| Git repo | The repo's top level must itself be inside a root, so a project folder inside a larger repo cannot diff its parent |
+| Git argv | Fixed per verb (`status`, `log`, `diff`, `show`, `branch`). `ref` must match a ref/range pattern and may not start with `-`; `paths` may not start with `-` or `:` |
+| Git hardening | `-c core.fsmonitor=false -c core.hooksPath=/dev/null -c diff.external= -c core.sshCommand=false -c protocol.allow=never -c core.pager=cat --no-pager`, `--no-ext-diff --no-textconv` on patches, `GIT_OPTIONAL_LOCKS=0` (status writes no index lock), `GIT_CONFIG_NOSYSTEM=1`, and `GIT_DIR`-family variables stripped. A repo's own `.git/config` can name commands (`core.fsmonitor`, `diff.external`, textconv), so without this a read-only `git status` would run code from the repo it reads |
+
+Every result is capped and carries `truncated`; see [services](services.md#workspace-read).
+
 ## Tokens And Keys
 
 | Credential | Shape | Stored as | Ends when |

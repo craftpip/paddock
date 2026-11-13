@@ -24,8 +24,10 @@ you through the \`exec\` tool. Use \`exec\` for in-container commands (\`opencla
 logs tail), \`agent_logs\` (standalone container logs), \`config_get\` (driver config file,
 **secrets redacted in both \`config\` and \`configRaw\`**), \`settings_get\` (the ONE read
 tool — full picture before any change), \`health\` (declared-vs-live checkup, works on
-stopped containers), \`workspace_write\` (write a workspace file — see the refusal note
-below), \`plan_list\` / \`plan_write\` / \`plan_activity\` (the plan facility — see **Plans**).
+stopped containers), \`workspace_read\` (read a running PAD's CODE: list / read / grep /
+read-only git — allowed with a read-only key, see recipe 7), \`workspace_write\` (write a
+workspace file — see the refusal note below), \`plan_list\` / \`plan_write\` /
+\`plan_activity\` (the plan facility — see **Plans**).
 
 **Control:** \`create_agent\`, \`start_agent\` / \`stop_agent\` / \`restart_agent\`, \`recreate\`
 (the single mutation gun), \`update\` (alias for \`recreate {pull:true}\`), \`delete_agent\`.
@@ -244,9 +246,16 @@ decisions back into it as you make them.
 4. **Update to latest:** \`update\` (or \`recreate {pull:true}\`). Config/data survive.
 5. **Change a setting / web / ssh / ports:** one \`recreate\` with only the options that change.
 6. **Health check / explain why down:** \`health\` (works on stopped containers).
-7. **Write a workspace file:** \`workspace_write\`. There is deliberately NO browse
-   tool: listing a whole tree into your context is a large, usually unwanted read, and
-   the plans facility is the browsable surface. A refusal here is a POLICY decision
+7. **Check what a coding agent actually changed:** \`workspace_read\` — what the agent
+   SAYS it did (\`plan_activity\`) is a claim; the diff is the fact. Take the project
+   \`folder\` from \`mission_projects\`, then \`{action:"git", git:"log", cwd: folder}\` →
+   \`{git:"show", ref:"<hash>"}\` (or \`git:"diff"\` for uncommitted work) →
+   \`{action:"grep", path: folder, pattern}\` / \`{action:"read", path, from, lines}\`.
+   Every result is capped and says \`truncated\`; a grep with \`truncated:false\` and no
+   matches is a confirmed absence. It reads only the PAD's workspace dir and its Mission
+   project folders (\`roots\` in every response), refuses secret-shaped files, and needs
+   the PAD running. To steer the agent after reading, \`mission_send\` (needs \`exec\`).
+   **Write a workspace file:** \`workspace_write\`. A refusal here is a POLICY decision
    about *this* PAD, not a missing capability — \`settings_get\` returns
    \`workspaceMount.hostBrowseReason\` saying which, and \`exec\` on a running agent is
    the fallback.

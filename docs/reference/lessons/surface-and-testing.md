@@ -641,11 +641,13 @@ the two must be reported separately.** `HOST_BROWSE=1` said yes on
 mounted from outside the project root (`/www1`) is not on the webui's host at
 all — permission cannot buy a capability. `workspaceMountInfo` now returns
 `hostBrowsable` **plus** a `hostBrowseReason` sentence, so a refusal is always
-explainable instead of being a shrug. The MCP surface deliberately has **no**
-browse tool (`workspace_list`/`workspace_read` retired in plan 64): dumping a
-tree into a model's context is a large, usually unwanted read, and `exec` on a
-running pad plus `workspace_write` cover the real work. Removing a capability
-because it is available another way is not a step backwards.
+explainable instead of being a shrug. The host-scope readers
+(`workspace_list`/`workspace_read`) were retired in plan 64 for exactly this
+reason. Plan 129 brought `workspace_read` back on the other side of the
+capability line: it reads inside the running container, so it can see every
+running pad, and it caps every answer. "Available another way" (`exec`) stopped
+being true for a read-only supervisor, and a capability that can't be reached by
+the key that needs it is the same as a missing one.
 
 ## S41
 

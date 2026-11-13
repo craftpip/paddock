@@ -149,10 +149,18 @@ describe('MCP plans facility (plan 64)', () => {
 
   // --- 3e: the retirement -------------------------------------------------
 
-  it('3e: workspace_list/workspace_read are GONE and workspace_write remains', async () => {
-    const names = (await client.listTools()).tools.map((t) => t.name);
+  // Plan 129 re-introduced `workspace_read` with a different contract: it reads
+  // INSIDE the running container (so it can see every running pad, not only the
+  // host-browsable one that made the old tool a lie) and every answer is
+  // capped. The retired host-scope pair is pinned by workspace_list staying
+  // gone and by the new tool's own suite (workspace-read.test.js).
+  it('3e: workspace_list is GONE, workspace_write remains, workspace_read is the container reader', async () => {
+    const tools = (await client.listTools()).tools;
+    const names = tools.map((t) => t.name);
     assert.ok(!names.includes('workspace_list'), 'workspace_list retired');
-    assert.ok(!names.includes('workspace_read'), 'workspace_read retired');
+    const wr = tools.find((t) => t.name === 'workspace_read');
+    assert.ok(wr, 'workspace_read (plan 129) is registered');
+    assert.match(wr.description, /running PAD/, 'describes the container-scope contract, not the retired host browse');
     assert.ok(names.includes('workspace_write'), 'workspace_write kept — plan_write is built on it');
     assert.ok(names.includes('plan_list') && names.includes('plan_write') && names.includes('plan_activity'), 'the three plan tools');
   });
@@ -161,7 +169,7 @@ describe('MCP plans facility (plan 64)', () => {
     const { getGuide } = require('../services/llm-guide');
     const guide = getGuide();
     assert.ok(!guide.includes('workspace_list'), 'guide does not advertise workspace_list');
-    assert.ok(!guide.includes('workspace_read'), 'guide does not advertise workspace_read');
+    assert.ok(/workspace_read[^\n]*running PAD/.test(guide), 'guide advertises workspace_read as the running-PAD reader (plan 129)');
     assert.ok(guide.includes('plan_list'), 'guide points at the real path');
   });
 

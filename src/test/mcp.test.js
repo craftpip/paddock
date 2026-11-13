@@ -53,10 +53,12 @@ describe('MCP Server - Handshake', () => {
     assert.ok(names.includes('delete_agent'));
     assert.ok(names.includes('create_agent'));
     assert.ok(names.includes('exec'));
-    // Plan 64 §3e: the two read tools are GONE — they told a caller it could
-    // see inside a pad, which it usually could not. The write stays.
+    // Plan 64 §3e retired the HOST-scope readers — they told a caller it could
+    // see inside a pad, which it usually could not. workspace_list stays gone.
+    // Plan 129 brought workspace_read back as a CONTAINER-scope, bounded reader
+    // that works on every running pad and says so when the pad is stopped.
     assert.ok(!names.includes('workspace_list'), 'workspace_list is retired');
-    assert.ok(!names.includes('workspace_read'), 'workspace_read is retired');
+    assert.ok(names.includes('workspace_read'), 'workspace_read (plan 129, container scope)');
     assert.ok(names.includes('workspace_write'));
     assert.ok(names.includes('plan_list') && names.includes('plan_write') && names.includes('plan_activity'));
     assert.ok(names.includes('agent_logs'));

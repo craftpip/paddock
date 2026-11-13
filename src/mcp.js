@@ -155,6 +155,12 @@ const READ_TOOLS = new Set([
   'queue_read', 'agent_queue_read',
   // Runner reads (plan 83): inspect runner config, queue, and session state.
   'runner_list', 'runner_get',
+  // Code reads (plan 129): a supervisor that can read the agent's narration but
+  // not its diff cannot catch its mistakes. This is in the read bucket ONLY
+  // because the tool cannot write, cannot run a caller-chosen command, and
+  // refuses secret-shaped files — if any of those ever stops being true it
+  // leaves this set.
+  'workspace_read',
 ]);
 
 const TOOL_GRANT_FOR = {

@@ -125,10 +125,12 @@ independent questions — a `hostBrowsable` CAPABILITY and a per-pad PERMISSION:
 `hostBrowseReason` sentence, so a refusal is always explainable, and
 `settings_get` surfaces it. As of 2026-09-29 exactly one pad is opted in
 (`pad-opencode-paddock-dev`, the paddock repo); every other pad refuses. The
-MCP surface deliberately has **no browse tool** — `workspace_list` /
-`workspace_read` were retired in plan 64 — because listing a whole tree into a
-model's context is a large, usually unwanted read; `exec` on a running pad and
-`workspace_write` are the routes. `plans.js` re-uses this same gate for plan
+MCP surface has **no host-scope browse tool**: the old `workspace_list` /
+`workspace_read` pair was retired in plan 64, because it went through this host
+gate, so it refused almost every pad and could dump a whole tree. Reading code
+over MCP is the container-scope [`workspace_read`](#workspace-read) (plan 129),
+which works on every running pad and caps every answer; `workspace_write` stays
+the write route. `plans.js` re-uses this same gate for plan
 reads and writes rather than re-deriving it.
 
 All functions take `(agentId, relativePath)` and internally:
@@ -1224,8 +1226,7 @@ the services, never in the tool handlers (no duplication between REST and MCP).
 | `config_get` | Driver config file, redacted in `config` and `configRaw` (JSON walked; yaml/toml line-scrubbed — see security.md) | `vm.readAgentConfig(agent)` |
 | `settings_get` | Full read picture before a `recreate` | `vm.readSettings(name)` + `vm.listNetworkPeers()` |
 | `health` | Docker-level health checkup (same as the Settings tab) | `containerHealth.checkContainerHealth(name)` |
-| `workspace_list` | List a workspace dir | `workspace.listDir` |
-| `workspace_read` | Read a text file (≤256KB) | `workspace.statFile/readFile` |
+| `workspace_read` | Read a running PAD's code: `list` / `read` / `grep` / read-only `git` (read bucket) | `workspaceRead.workspaceRead` — see [workspace-read](#workspace-read) |
 | `workspace_write` | Write a file | `workspace.writeFile` |
 | `create_agent` | Create a PAD (full create flow); needs `confirm: true`; accepts the lifecycle hooks, `web`, and `userMode: 'root'\|'user'` | `vm.validateAgentCreate` + `vm.createAgent` |
 | `start_agent` | Start container + socat door | `vm.startAgent(name)` |
@@ -1904,6 +1905,31 @@ Three additions let an LLM drive Paddock headlessly:
 - **`exec.stdin`** — optional text written verbatim to the container process stdin (sanctioned channel for secrets; never in responses/errors/logs).
 - **`exec.cwd`** — optional working directory *inside* the container; response includes `resolvedName`, `actual` `cwd`, `requestedCwd`, `exitCode`, `stdout`, `stderr`. Probed with the same `cd`; missing `cwd` fails loudly (exit 2).
 
+### Workspace Read
+
+`workspace_read` (plan 129) lets a caller check what a coding agent actually changed, rather than
+what it says it changed, including with a key whose scope is only `read`. `src/mcp/tools-agents.js`
+registers it; `src/services/workspace-read.js` computes the roots, validates the request shape and
+ships it into the PAD; `src/services/workspace-read-helper.js` runs inside the PAD and does the work.
+The helper is a plain CommonJS file so that the tests `require` the same source the PAD runs.
+
+| Action | Arguments | Caps | Returns |
+|--------|-----------|------|---------|
+| `list` | `path`, `depth` 0–4 | 500 entries; `node_modules`, `.git`, `.venv`, `dist`, `build`, … listed but not descended (`skipped`) | `entries[{name, type, size, modified, depth, secret?}]`, `shown`, `total`, `truncated` |
+| `read` | `path`, `from`, `lines` ≤ 2000 | 256 KiB per call; binary (NUL in the first 8 KiB) returns no content | `content`, `from`, `to`, `totalLines`, `truncated` |
+| `grep` | `path`, `pattern` (JS regex ≤ 200 chars), `ignore_case`, `glob` | 200 matches, 5,000 files, 2 MiB per file, 20 s | `matches[{path, line, text}]`, `filesSearched`, `truncated`, `skipped*` counts |
+| `git` | `cwd`, `git` (`status`/`log`/`diff`/`show`/`branch`), `ref`, `limit` ≤ 100, `paths` | 256 KiB of output | `command` (the exact argv), `exitCode`, `stdout`, `truncated`, `repo` |
+
+Every response carries `name` (the resolved PAD) and `roots`. For `grep`, `truncated: false` with no
+matches is a confirmed absence over everything in scope, and `truncated: true` means there may be
+more. `diff` without `ref` is the uncommitted work (`diff HEAD`); `show` without `ref` is `HEAD`.
+A stopped PAD is refused before any `docker exec`, with `plan_list` as the next step.
+
+Roots, containment, the secret denylist and the git hardening are in
+[security](security.md#container-scope-code-reads). The paddock container itself has no `git`, so
+the git cases of `src/test/workspace-read.test.js` skip there with a stated reason; run the file
+on the host (`node --test --test-name-pattern=git src/test/workspace-read.test.js`) to exercise them.
+
 ### Design decisions (settled — do not add tools without re-checking the user)
 
 These four rules and the fold decisions below were set when the `/mcp` surface
@@ -1943,6 +1969,11 @@ was built. Adding a tool that breaks them needs a re-check first.
   a near-miss hint costs nothing while a new read tool adds surface the user did
   not ask for. Note the distinction: the *identity* case is solved, the
   *discovery* case is deferred.
+- **`workspace_read` is a read tool on purpose** (plan 129, user request
+  2026-11-14): a supervisor whose key cannot `exec` could read the agent's
+  narration but not its diff. It is bounded and read-only, and it stays in
+  the read bucket only while it cannot write, run a caller-chosen command,
+  or return a secret.
 
 ## Vault (vault.js)
 

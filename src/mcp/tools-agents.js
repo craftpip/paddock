@@ -9,6 +9,7 @@ const logStore = require('../services/log-store');
 const vm = require('../services/vm-manager');
 const containerHealth = require('../services/container-health');
 const workspace = require('../services/workspace');
+const workspaceRead = require('../services/workspace-read');
 const { McpError, ErrorCode } = require('@modelcontextprotocol/sdk/types.js');
 const jobLog = require('../services/job-log');
 
@@ -178,6 +179,41 @@ module.exports = function register(registerToolBound, ctx) {
       const agent = await requirePad('workspace_write', name);
       const result = await workspace.writeFile(agent.name, relPath, content);
       return textResult({ ok: true, name: agent.name, path: relPath, ...result });
+    }
+  );
+
+  registerToolBound(
+    'workspace_read',
+    {
+      title: 'Read PAD code (list / read / grep / git)',
+      description: 'Read-only, bounded look at the code inside a running PAD — the way to CHECK what a coding agent actually changed rather than what it says it changed. Allowed with a read-only key. It can do nothing but read: no writes, no caller-chosen commands. '
+        + 'Readable roots are the PAD\'s workspace dir and its Mission project folders (every response lists them as `roots`); a path outside them — including through a symlink — is refused, and secret-shaped files (.env, *.pem, *.key, auth.json, id_rsa*, *.db, …) are never returned (a listing still names them with `secret: true`). '
+        + 'Actions: `list {path, depth?}` (≤500 entries); `read {path, from?, lines?}` (≤2000 lines / 256 KiB per call, with `totalLines` so you can page); `grep {path, pattern, ignore_case?, glob?}` (JS regex; ≤200 matches); `git {cwd, git: status|log|diff|show|branch, ref?, limit?, paths?}` (fixed read-only argv, hardened against repo-configured hooks; diff with no ref = uncommitted changes). '
+        + 'Every capped result carries `truncated`. For grep, `truncated:false` with `matches:[]` is a CONFIRMED absence over everything in scope; `truncated:true` means there may be more. Paths are absolute paths inside the container (e.g. a Mission project `folder`).',
+      inputSchema: {
+        name: z.string().describe('PAD name'),
+        action: z.enum(['list', 'read', 'grep', 'git']).describe('What to do'),
+        path: z.string().optional().describe('list/read/grep: absolute path inside the PAD, e.g. "/www1/steam-gallery/static/app.js"'),
+        from: z.number().int().optional().describe('read: first line (1-based, default 1)'),
+        lines: z.number().int().optional().describe('read: how many lines (default 400, max 2000)'),
+        depth: z.number().int().optional().describe('list: 0 = this folder only (default), up to 4; node_modules/.git/.venv/dist/build are listed but not descended'),
+        pattern: z.string().optional().describe('grep: JavaScript regex source, ≤200 chars'),
+        ignore_case: z.boolean().optional().describe('grep: case-insensitive'),
+        glob: z.string().optional().describe('grep: only files whose NAME matches, e.g. "*.js"'),
+        cwd: z.string().optional().describe('git: the repository folder inside the PAD (usually the Mission project folder)'),
+        git: z.enum(['status', 'log', 'diff', 'show', 'branch']).optional().describe('git: which read-only command'),
+        ref: z.string().optional().describe('git log/diff/show: a commit, branch, tag or range (HEAD~1, main..feature). diff without ref = uncommitted changes; show without ref = HEAD'),
+        limit: z.number().int().optional().describe('git log: number of commits (default 20, max 100)'),
+        paths: z.array(z.string()).optional().describe('git log/diff/show: limit to these files/folders (relative to cwd or absolute)'),
+      },
+    },
+    async (args) => {
+      const agent = await requirePad('workspace_read', args.name);
+      try {
+        return textResult(await workspaceRead.workspaceRead(agent, args));
+      } catch (e) {
+        throw new McpError(ErrorCode.InvalidRequest, e.message);
+      }
     }
   );
 
