@@ -16,6 +16,17 @@ module.exports = function register(registerToolBound, ctx) {
     missionSessionRow, missionRequireProject, missionMaySee, missionActor, resolveAgentName,
   } = ctx;
 
+  /** A write's response row carries what THAT CALL proved about the pane.
+   *  These handlers returned the raw row, whose `live` is unset, so a session
+   *  the caller had just typed into came back as `live: null` — "unknown" for
+   *  a pane we had in hand (O33 parity). `pane` is whatever the call observed. */
+  const rowWithPane = (row, pane) => (row && pane ? {
+    ...row,
+    ...(pane.live !== undefined ? { live: pane.live } : {}),
+    ...(pane.tuiAlive !== undefined ? { tuiAlive: pane.tuiAlive } : {}),
+    ...(pane.command ? { command: pane.command } : {}),
+  } : row);
+
  // end PADDOCK_TASK_QUEUE gate — service below stays loaded
 
   // ─── Mission (plan 55) ───────────────────────────────────────────────────
@@ -300,7 +311,7 @@ module.exports = function register(registerToolBound, ctx) {
         // landed in cannot be checked afterwards.
         project: r.project,
         session_id: r.session_id,
-        session: missionSessionRow(r.session, project),
+        session: missionSessionRow(rowWithPane(r.session, { live: true, tuiAlive: true }), project),
         // The pane's screen after the write, so "the TUI took it" is visible
         // rather than asserted (1h).
         screen: r.screen,
@@ -336,7 +347,7 @@ module.exports = function register(registerToolBound, ctx) {
         choice: r.choice,
         project: r.project,
         session_id: r.session_id,
-        session: missionSessionRow(r.session, project),
+        session: missionSessionRow(rowWithPane(r.session, { live: true }), project),
         stillPending: r.stillPending,
         screen: r.screen,
         hint: r.stillPending
@@ -405,7 +416,7 @@ module.exports = function register(registerToolBound, ctx) {
         ...(r.alreadyOn ? { alreadyOn: true } : {}),
         ...(r.pane ? { pane: r.pane } : {}),
         model: r.model,
-        session: missionSessionRow(r.session, project),
+        session: missionSessionRow(rowWithPane(r.session, r.pane === 'gone' ? { live: false, tuiAlive: false } : r.pane === 'shell' ? { live: true, tuiAlive: false } : { live: true, tuiAlive: true }), project),
         next: r.next,
       });
     }
@@ -480,7 +491,7 @@ module.exports = function register(registerToolBound, ctx) {
       return textResult({
         ok: true,
         session_id: r.session.id,
-        session: missionSessionRow(r.session, project),
+        session: missionSessionRow(rowWithPane(r.session, r.state), project),
         project,
         state: r.state,
         // Plan 130: a pinned model is re-applied after the resume (opencode
@@ -507,7 +518,7 @@ module.exports = function register(registerToolBound, ctx) {
       return textResult({
         ok: true,
         session_id: r.session.id,
-        session: missionSessionRow(r.session, project),
+        session: missionSessionRow(rowWithPane(r.session, r.state), project),
         project: { id: project.id, name: project.name, folder: project.folder, agent: project.agent_name },
         state: r.state,
         ...(r.modelReapply ? { modelReapply: r.modelReapply } : {}),

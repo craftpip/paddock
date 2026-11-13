@@ -1094,6 +1094,9 @@ describe('MCP Server - Mission tools (plan 55)', () => {
     assert.ok(!r.isError, r.text);
     assert.strictEqual(r.data.ok, true);
     assert.deepEqual(typed, [['pad-mm-oc', 'msn-1111aaaa', 'do the thing']]);
+    // The row says what this call proved: the pane took the text, so it is
+    // live — not `live: null` (unknown) for a session we just typed into.
+    assert.strictEqual(r.data.session.live, true);
   });
 
   it('mission_send refuses a solo-locked session and types nothing', async () => {
