@@ -101,7 +101,14 @@ function withModels(rows, agentOf) {
   return rows.map((r, i) => {
     const vm = agentOf(r, i);
     const facts = vm && factsByPad.get(vm) ? factsByPad.get(vm).get(String(r.agent_session_id || '')) : null;
-    return { ...r, model: modelFacts(r, facts, vm ? typeOf.get(vm) : null) };
+    const model = modelFacts(r, facts, vm ? typeOf.get(vm) : null);
+    // The display name, from the pad's CACHED model list only (never an exec
+    // here): the chip showed "big-pickle" until the picker had been opened.
+    const cached = vm ? _cache.get(vm) : null;
+    const id = model.pinned || (model.lastUsed && model.lastUsed.id) || null;
+    const hit = cached && id ? cached.list.find((m) => m.id === id) : null;
+    if (hit) { model.name = hit.name; model.free = hit.free; }
+    return { ...r, model };
   });
 }
 

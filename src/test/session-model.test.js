@@ -434,3 +434,19 @@ describe('every next step a message names is a real tool', () => {
     assert.deepStrictEqual(missing, [], `messages point callers at tools that do not exist: ${missing.join(', ')}`);
   });
 });
+
+describe('the model facts carry the display name once the list is cached', () => {
+  it('name/free come from the cached list only — no exec on a read', async () => {
+    const { session } = newSession();
+    getDb().prepare("UPDATE mission_sessions SET model = 'opencode/big-pickle' WHERE id = ?").run(session.id);
+    let execs = 0;
+    sessionModel._setModelsRunner(async () => { execs++; return { stdout: FIXTURE, stderr: '' }; });
+    const before = mission.withModels([mission.getSession(session.id)], () => 'pad-mdl-oc')[0].model;
+    assert.strictEqual(before.name, undefined, 'nothing cached yet: no name, and no exec to get one');
+    assert.strictEqual(execs, 0);
+    await mission.listModels('pad-mdl-oc');
+    const after = mission.withModels([mission.getSession(session.id)], () => 'pad-mdl-oc')[0].model;
+    assert.deepStrictEqual([after.name, after.free], ['Big Pickle', true]);
+    assert.strictEqual(execs, 1);
+  });
+});

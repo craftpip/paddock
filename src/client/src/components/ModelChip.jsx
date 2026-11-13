@@ -48,7 +48,7 @@ export default function ModelChip({ session }) {
   if (!session) return null
   const current = m?.pinned || m?.lastUsed?.id || ''
   const named = list?.find((x) => x.id === current)
-  const label = named?.name || shortId(current) || 'model'
+  const label = named?.name || m?.name || shortId(current) || 'model'
   const mismatch = m?.confirmed === false
   const title = m
     ? [
@@ -84,7 +84,7 @@ export default function ModelChip({ session }) {
       className="msn-model-chip max-w-[14rem] gap-1 px-2 py-0.5 text-[11px] text-ink-dim">
       {mismatch && <span className="msn-model-mismatch h-1.5 w-1.5 shrink-0 rounded-full bg-warning" />}
       <span className="truncate">{label}</span>
-      {named?.free && <span className="text-ink-faint">· free</span>}
+      {(named ? named.free : m?.free) && <span className="text-ink-faint">· free</span>}
     </Button>
     {open && <div className="msn-model-picker absolute right-0 top-full z-30 mt-1 w-80 rounded-lg border border-line bg-panel p-2 shadow-card">
       <div className="mb-1.5 flex items-center justify-between px-1 text-[11px] text-ink-faint">
