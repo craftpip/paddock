@@ -48,6 +48,20 @@ function nextStep(runnerId, b) {
   return `Nothing can be done right now: ${b.can.run}`;
 }
 
+/** When the provider said it would retry, from the stored usage episode:
+ *  the printed delay ("retrying in 2h 56m") added to WHEN Paddock read it
+ *  (observed_at). Works for episodes stored before this existed. Null when
+ *  the notice carried no delay (the modal form) or the row is unreadable. */
+function usageLimitEta(row) {
+  try {
+    const ev = row && row.evidence ? JSON.parse(row.evidence) : null;
+    const r = ev ? require('../services/provider-limit').retryInMs(ev.notice || ev.retryIn || '') : null;
+    const t = Date.parse(row && row.observed_at);
+    if (!r || !Number.isFinite(t)) return null;
+    return { retryIn: r.text, retryAt: new Date(t + r.ms).toISOString(), observedAt: row.observed_at, note: 'estimate: the provider\'s printed retry delay added to when Paddock read it' };
+  } catch { return null; }
+}
+
 async function runnerBrief(runnerId) {
   const detail = await mission.readRunnerQueue(runnerId);
   const runner = mission.getRunner(runnerId);
@@ -94,8 +108,8 @@ async function runnerBrief(runnerId) {
   if (b.waiting_for === 'usage_limit') {
     try {
       const row = require('../services/db').getDb().prepare('SELECT evidence, observed_at FROM runner_usage_state WHERE runner_id = ?').get(runner.id);
-      const ev = row && row.evidence ? JSON.parse(row.evidence) : null;
-      if (ev && ev.retryAt) b.usage_limit = { retryIn: ev.retryIn, retryAt: ev.retryAt, observedAt: row.observed_at, note: ev.retryAtIs };
+      const eta = usageLimitEta(row);
+      if (eta) b.usage_limit = eta;
     } catch { /* the estimate is lost, not the brief */ }
   }
   b.next = nextStep(runner.id, b);
@@ -290,3 +304,4 @@ module.exports = function register(registerToolBound, ctx) {
 module.exports.answerKey = (runnerId, itemId, answer) =>
   'mcp-' + crypto.createHash('sha256').update(`${runnerId}\0${itemId}\0${answer}`).digest('hex').slice(0, 32);
 module.exports.runnerBrief = runnerBrief;
+module.exports.usageLimitEta = usageLimitEta;

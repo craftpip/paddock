@@ -60,3 +60,14 @@ it('the retry delay on the status line becomes an estimated retryAt', () => {
   assert.match(r.evidence.retryAtIs, /estimate/);
   assert.strictEqual(r.reason, 'OpenCode free usage limit reached — subscribe to Go or wait for quota reset', 'the reason text stays stable');
 });
+
+it('runner_get turns a stored usage episode into a retry ETA anchored on when it was read', () => {
+  const { usageLimitEta } = require('../mcp/tools-runners');
+  const row = { observed_at: '2026-11-13T21:45:58.173Z', evidence: JSON.stringify({ notice: '⬝■■■■■■⬝ Free usage exceeded, subscribe to Go [retrying in 3h attempt #1]', via: 'status-line' }) };
+  const eta = usageLimitEta(row);
+  assert.equal(eta.retryAt, '2026-11-14T00:45:58.173Z');
+  assert.equal(eta.retryIn, '3h');
+  assert.match(eta.note, /estimate/);
+  assert.equal(usageLimitEta({ observed_at: row.observed_at, evidence: JSON.stringify({ notice: 'Free limit reached — Subscribe to OpenCode Go', via: 'modal' }) }), null, 'the modal carries no time');
+  assert.equal(usageLimitEta({ observed_at: 'x', evidence: '{bad' }), null);
+});
