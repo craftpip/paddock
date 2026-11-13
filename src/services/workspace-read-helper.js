@@ -500,7 +500,9 @@ function opGit(q) {
   return {
     cwd: q.cwd,
     repo: topReal,
-    command: ['git', ...args],
+    // The secret exclusions are listed ONCE, in `excluded`; repeating all 25
+    // pathspecs here doubled every diff's noise in a model's context.
+    command: ['git', ...args.filter((a) => !a.startsWith(':(exclude')), ...(args.some((a) => a.startsWith(':(exclude')) ? [`<${args.filter((a) => a.startsWith(':(exclude')).length} secret-file exclusions — see excluded>`] : [])],
     exitCode: r.exitCode,
     stdout: r.stdout,
     ...(r.stderr ? { stderr: r.stderr } : {}),

@@ -418,3 +418,10 @@ test('git diff/show stat:true returns the summary without the patch', gitOpt, ()
   assert.match(sh.stdout, /second/);
   assert.ok(!/^\+two/m.test(sh.stdout));
 });
+
+test('the command echo does not repeat the secret exclusions (they are in `excluded`)', gitOpt, () => {
+  const d = run({ action: 'git', cwd: repo, git: 'diff', stat: true });
+  assert.ok(!d.command.some((a) => a.startsWith(':(exclude')), 'no pathspec repeats');
+  assert.match(d.command[d.command.length - 1], /secret-file exclusions — see excluded/);
+  assert.ok(d.excluded.includes('.env'));
+});
