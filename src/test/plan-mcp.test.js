@@ -385,6 +385,44 @@ describe('MCP plans facility (plan 64)', () => {
     assert.equal(r.padRunning, null);
   });
 
+  it('lastMessage.assistant survives a long tool-only run, and a null says which null', () => {
+    // Live 2026-11-14: a turn of 20+ tool-only steps made the 20-message scan
+    // run out, and `assistant: null` read as "the agent said nothing".
+    const at = path.join(WS, 'long-run');
+    fs.mkdirSync(path.join(at, 'data', 'opencode'), { recursive: true });
+    const db = new Database(path.join(at, 'data', 'opencode', 'opencode.db'));
+    db.exec(`CREATE TABLE session (id text PRIMARY KEY, project_id text NOT NULL, workspace_id text,
+      parent_id text, slug text NOT NULL, directory text NOT NULL, path text, title text NOT NULL,
+      version text NOT NULL, share_url text, time_created integer, time_updated integer)`);
+    db.exec('CREATE TABLE message (id text PRIMARY KEY, session_id text NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL)');
+    db.exec('CREATE TABLE part (id text PRIMARY KEY, message_id text NOT NULL, session_id text NOT NULL, time_created integer NOT NULL, time_updated integer NOT NULL, data text NOT NULL)');
+    for (const id of ['ses_long', 'ses_new']) {
+      db.prepare('INSERT INTO session (id, project_id, slug, directory, title, version, time_created, time_updated) VALUES (?,?,?,?,?,?,?,?)').run(id, 'prj', id, '/w', id, '1', 1, 1);
+    }
+    const msg = db.prepare('INSERT INTO message (id, session_id, time_created, time_updated, data) VALUES (?,?,?,?,?)');
+    const part = db.prepare('INSERT INTO part (id, message_id, session_id, time_created, time_updated, data) VALUES (?,?,?,?,?,?)');
+    msg.run('u1', 'ses_long', 1000, 1000, JSON.stringify({ role: 'user' }));
+    part.run('pu1', 'u1', 'ses_long', 1, 1, JSON.stringify({ type: 'text', text: 'do plan 06' }));
+    msg.run('a0', 'ses_long', 1500, 1500, JSON.stringify({ role: 'assistant' }));
+    part.run('pa0', 'a0', 'ses_long', 1, 1, JSON.stringify({ type: 'text', text: 'starting on the snapshot store' }));
+    for (let i = 1; i <= 30; i++) {
+      msg.run(`a${i}`, 'ses_long', 2000 + i, 2000 + i, JSON.stringify({ role: 'assistant' }));
+      part.run(`pa${i}`, `a${i}`, 'ses_long', 1, 1, JSON.stringify({ type: 'tool', tool: 'bash', state: { status: 'completed' } }));
+    }
+    // A brand-new input with only a text-less reply step (in flight / provider stop).
+    msg.run('u2', 'ses_new', 1000, 1000, JSON.stringify({ role: 'user' }));
+    part.run('pu2', 'u2', 'ses_new', 1, 1, JSON.stringify({ type: 'text', text: 'hello' }));
+    msg.run('n1', 'ses_new', 1100, 1100, JSON.stringify({ role: 'assistant' }));
+    db.close();
+    const row = { name: 'pad-long', agent_type: 'opencode', status: 'running', workspace_root: at, workspace_mount: null };
+    const r = agentStore.readActivity(row, 'ses_long');
+    assert.equal(r.lastMessage.assistant && r.lastMessage.assistant.text, 'starting on the snapshot store', 'found past 30 tool-only steps');
+    assert.ok(!r.lastMessage.assistantNote, 'the text answers the latest input, so no note');
+    const n = agentStore.readActivity(row, 'ses_new');
+    assert.equal(n.lastMessage.assistant, null);
+    assert.match(n.lastMessage.assistantNote, /none with text yet/);
+  });
+
   it('a STOPPED pad still answers, with padRunning:false and the same transcript', () => {
     // The plan's own verification item. The store lives in the agent data dir on
     // the host, so the read never touches the container: a pad being down

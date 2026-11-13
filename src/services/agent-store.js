@@ -141,10 +141,14 @@ function readOpencode(agent, sessionId) {
      *  talking. Walking older messages of the same role is bounded and cheap —
      *  each is an indexed parts lookup — and it answers the question actually
      *  asked ("what did it last SAY"). */
+    // 200, not 20: one long turn is easily 20+ tool-only steps, and the scan
+    // ran out and answered `assistant: null` for an agent that had plainly
+    // said things — read as "it said nothing" (live 2026-11-14, steam-gallery).
+    const TEXT_SCAN = 200;
     const newestText = (role) => {
       const rows = db.prepare(
-        "select id, time_created, json_extract(data,'$.role') as role from message where session_id = ? and json_extract(data,'$.role') = ? order by time_created desc limit 20"
-      ).all(sessionId, role);
+        "select id, time_created, json_extract(data,'$.role') as role from message where session_id = ? and json_extract(data,'$.role') = ? order by time_created desc limit ?"
+      ).all(sessionId, role, TEXT_SCAN);
       for (const m of rows) {
         for (const row of partsOf.all(m.id)) {
           let data = {};
@@ -183,12 +187,27 @@ function readOpencode(agent, sessionId) {
       if (lastTool) break;
     }
 
+    const user = newestText('user');
+    const assistant = newestText('assistant');
+    // A null must say which null it is: no reply at all, a reply that has no
+    // text yet (in flight, or a provider stop), or no text within the scan.
+    let assistantNote;
+    if (!assistant) {
+      const steps = db.prepare("select count(*) as n from message where session_id = ? and json_extract(data,'$.role') = 'assistant'").get(sessionId).n;
+      assistantNote = steps === 0
+        ? 'no assistant reply yet'
+        : steps > TEXT_SCAN
+          ? `no text in the newest ${TEXT_SCAN} assistant steps (of ${steps}) — the agent has only been running tools`
+          : `${steps} assistant step(s), none with text yet — in flight, tool-only, or stopped by the provider`;
+    } else if (user && Date.parse(assistant.at) < Date.parse(user.at)) {
+      assistantNote = 'this text predates the latest user message — no text reply to it yet';
+    }
     return {
       found: true,
       title: session.title || null,
       directory: session.directory || null,
       messageCount: db.prepare('select count(*) as n from message where session_id = ?').get(sessionId).n,
-      lastMessage: { user: newestText('user'), assistant: newestText('assistant') },
+      lastMessage: { user, assistant, ...(assistantNote ? { assistantNote } : {}) },
       lastToolCall: lastTool,
     };
   } finally {
