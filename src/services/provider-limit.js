@@ -34,6 +34,15 @@ function modalNotice(lines) {
   return null;
 }
 
+/** "retrying in 2h 56m" → milliseconds, or null. opencode prints h/m/s parts. */
+function retryInMs(text) {
+  const m = /retrying in\s+((?:\d+\s*[hms]\s*)+)/i.exec(String(text || ''));
+  if (!m) return null;
+  let ms = 0;
+  for (const [, n, u] of m[1].matchAll(/(\d+)\s*([hms])/gi)) ms += Number(n) * ({ h: 3600000, m: 60000, s: 1000 })[u.toLowerCase()];
+  return ms > 0 ? { ms, text: m[1].trim() } : null;
+}
+
 function screenUsageEvidence(screen) {
   if (!screen?.live || typeof screen.text !== 'string') return null;
   const lines = screen.text.split('\n');
@@ -44,8 +53,18 @@ function screenUsageEvidence(screen) {
     state: 'exhausted',
     definitive: true,
     reason: REASON,
-    evidence: { source: 'live-terminal', notice: (status || modal).trim(), via: status ? 'status-line' : 'modal' },
+    evidence: {
+      source: 'live-terminal',
+      notice: (status || modal).trim(),
+      via: status ? 'status-line' : 'modal',
+      // When opencode says it will retry. An ESTIMATE from the screen at
+      // capture time (the modal form carries no time), so it is named as such.
+      ...(() => {
+        const r = retryInMs(status || lines.find((l) => /Free usage exceeded/.test(l)) || '');
+        return r ? { retryIn: r.text, retryAt: new Date(Date.now() + r.ms).toISOString(), retryAtIs: 'estimate from the screen at capture' } : {};
+      })(),
+    },
   };
 }
 
-module.exports = { screenUsageEvidence };
+module.exports = { screenUsageEvidence, retryInMs };

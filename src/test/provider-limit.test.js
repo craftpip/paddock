@@ -47,3 +47,16 @@ it('does not take a quoted or partial modal for the modal', () => {
   ]) assert.equal(screenUsageEvidence({ live: true, text }), null, JSON.stringify(text.slice(0, 50)));
   assert.equal(screenUsageEvidence({ live: false, text: pane('opencode-quota-40x12.txt') }), null);
 });
+
+it('the retry delay on the status line becomes an estimated retryAt', () => {
+  const { retryInMs } = require('../services/provider-limit');
+  assert.deepStrictEqual(retryInMs('[retrying in 2h 56m attempt #1]'), { ms: (2 * 60 + 56) * 60000, text: '2h 56m' });
+  assert.deepStrictEqual(retryInMs('retrying in 45s'), { ms: 45000, text: '45s' });
+  assert.strictEqual(retryInMs('no time here'), null);
+  const before = Date.now();
+  const r = screenUsageEvidence({ live: true, text: '   ⬝⬝■■■■■■ Free usage exceeded, subscribe to Go [retrying in 8h 58m attempt #1]' });
+  const at = Date.parse(r.evidence.retryAt);
+  assert.ok(at >= before + (8 * 60 + 58) * 60000 && at <= Date.now() + (8 * 60 + 58) * 60000);
+  assert.match(r.evidence.retryAtIs, /estimate/);
+  assert.strictEqual(r.reason, 'OpenCode free usage limit reached — subscribe to Go or wait for quota reset', 'the reason text stays stable');
+});

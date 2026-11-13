@@ -89,6 +89,15 @@ async function runnerBrief(runnerId) {
     // What the runner is waiting on, when it is not a question about a plan.
     waiting_for: ex.permissionWait ? 'permission' : (ex.label === 'Usage limit' ? 'usage_limit' : (items.some((it) => it.status === 'need_input') ? 'answer' : null)),
   };
+  // When the provider said it would retry — so an orchestrator knows WHEN to
+  // press Run instead of polling blind. Read from the stored usage episode.
+  if (b.waiting_for === 'usage_limit') {
+    try {
+      const row = require('../services/db').getDb().prepare('SELECT evidence, observed_at FROM runner_usage_state WHERE runner_id = ?').get(runner.id);
+      const ev = row && row.evidence ? JSON.parse(row.evidence) : null;
+      if (ev && ev.retryAt) b.usage_limit = { retryIn: ev.retryIn, retryAt: ev.retryAt, observedAt: row.observed_at, note: ev.retryAtIs };
+    } catch { /* the estimate is lost, not the brief */ }
+  }
   b.next = nextStep(runner.id, b);
   return b;
 }
