@@ -373,6 +373,8 @@ async function ensureRunnerMcp(project) {
   const wired = await driver.connectMcpServer(project.agent_name, { server: RUNNER_MCP_SERVER, url: getRunnerMcpUrl(), token, folder: project.folder });
   const after = await driver.mcpServerStatus(project.agent_name, project.folder, RUNNER_MCP_SERVER);
   if (after.state === 'connected') return { state: 'connected', changed: true };
+  // The re-probe could not answer: that is not a failed wiring (S05).
+  if (after.state === 'unknown') return { state: 'unknown', changed: true, detail: after.detail };
   const tail = String(wired.output || '').trim().split('\n').slice(-2).join(' ').slice(0, 300);
   return {
     state: 'failed',

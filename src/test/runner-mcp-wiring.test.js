@@ -110,7 +110,15 @@ it('parses the real opencode mcp list layouts', () => {
   const ok = '┌  MCP Servers\n│\n●  ✓ paddock ' + ESC + '[90mconnected\n│      ' + ESC + '[90mhttp://h:6789/mcp\n│\n└  1 server(s)';
   const bad = '┌  MCP Servers\n│\n●  ✗ paddock ' + ESC + '[90mfailed\n│      JSON Parse error: Unrecognized token ' + "'<'" + '\n└  1 server(s)';
   const none = '┌  MCP Servers\n│\n▲  No MCP servers configured\n│\n└  Add servers with: opencode mcp add';
-  const other = '●  ✓ navigator connected';
+  const other = '┌  MCP Servers\n│\n●  ✓ navigator connected\n│\n└  1 server(s)';
+  // Cut off before opencode finished (a dead server held the list past the
+  // probe's budget): that is UNKNOWN, never "absent" (2026-11-14, live).
+  const cut = '┌  MCP Servers\n│\n●  ✗ browser ' + ESC + '[90mfailed\n│      Operation timed out after 30000ms';
+  assert.equal(opencode.parseMcpList(cut, 'paddock_runner').state, 'unknown');
+  assert.equal(opencode.parseMcpList('', 'paddock_runner').state, 'unknown', 'an empty listing says nothing');
+  // Positive twin: the same servers, listed to the end, with ours present.
+  const full = cut + '\n│\n●  ✓ paddock_runner ' + ESC + '[90mconnected\n│\n└  2 server(s)';
+  assert.equal(opencode.parseMcpList(full, 'paddock_runner').state, 'connected');
   assert.equal(opencode.parseMcpList(ok, 'paddock').state, 'connected');
   const f = opencode.parseMcpList(bad, 'paddock');
   assert.equal(f.state, 'failed');
@@ -131,6 +139,21 @@ it('a pad without the runner MCP is wired automatically on Run, with a pad token
   assert.equal(sends.length, 1);
   const wired = getDb().prepare("SELECT COUNT(*) AS n FROM runner_history WHERE runner_id = ? AND type = 'runner_tools_wired'").get(runner.id).n;
   assert.equal(wired, 1);
+});
+
+it('a re-probe that cannot answer does NOT block Run (an unreadable listing is not a failed wiring)', async () => {
+  // Live 2026-11-14: a dead MCP server held `opencode mcp list` past the probe,
+  // the cut-off listing read "absent", the reinstall's re-probe was cut off
+  // too, and Run was refused for a server that was in fact connected.
+  mcpState = { state: 'absent', detail: '' };
+  opencode.connectMcpServer = async (name, opts) => {
+    connects.push({ name, ...opts });
+    mcpState = { state: 'unknown', detail: 'opencode mcp list did not finish listing' };
+    return { ok: true, output: 'added' };
+  };
+  const r = await mission.startRunner(runner.id);
+  assert.equal(r.started, true, 'Run goes ahead');
+  assert.equal(sends.length, 1);
 });
 
 it('an idle worker TUI that predates the wiring is restarted into the same conversation', async () => {

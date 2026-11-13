@@ -478,7 +478,10 @@ const OPENCODE = {
     try {
       const { termUserArgs } = require('../pad-tmux');
       const r = await runCmd('docker', ['exec', ...termUserArgs(name), ...(folder ? ['-w', folder] : []), name,
-        'sh', '-lc', 'opencode mcp list --print-logs 2>/dev/null'], { timeout: 30000 });
+        // 90s, not 30: `opencode mcp list` waits on EVERY configured server, and
+        // one dead server holds it for its own 30s timeout — so a 30s probe was
+        // cut off on a pad with an unreachable server and read as "absent".
+        'sh', '-lc', 'opencode mcp list --print-logs 2>/dev/null'], { timeout: 90000 });
       return this.parseMcpList(r.stdout, server);
     } catch (e) {
       return { state: 'unknown', detail: `could not run opencode mcp list: ${e.message}` };
@@ -527,6 +530,12 @@ const OPENCODE = {
     // eslint-disable-next-line no-control-regex
     const lines = String(stdout || '').replace(/\x1b\[[0-9;]*m/g, '').split('\n');
     const i = lines.findIndex((l) => new RegExp(`[✓✗]\\s+${server}\\b`).test(l));
+    // A listing is COMPLETE only when opencode printed its closing `└` row
+    // ("N server(s)" or "Add servers with…"). A cut-off or empty listing cannot
+    // say a server is absent — that is UNKNOWN (S05), and answering "absent"
+    // made Run reinstall a connected server and then refuse (2026-11-14).
+    const complete = lines.some((l) => /^\s*└\s+(\d+\s+server\(s\)|Add servers)/.test(l));
+    if (i === -1 && !complete) return { state: 'unknown', detail: `opencode mcp list did not finish listing (${lines.filter((l) => l.trim()).length} lines) — cannot tell whether "${server}" is configured` };
     if (i === -1) return { state: 'absent', detail: `no "${server}" MCP server is configured in this pad` };
     if (/✓/.test(lines[i]) && /connected/.test(lines[i])) return { state: 'connected', detail: '' };
     const why = (lines[i + 1] || '').replace(/^[│\s]+/, '').trim();
