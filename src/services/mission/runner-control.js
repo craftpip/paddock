@@ -52,6 +52,18 @@ const runnerEnsureInflight = new Map();
  *  if a later step fails (a half-opened session is still the runner's session).
  *  Called only from explicit user actions (open, create, Run) — never from
  *  list reads or polling. */
+/** Was the pad's runner MCP token minted after the worker TUI was launched?
+ *  Launch time is the session's last Paddock launch (`launched_at`, plan 130),
+ *  else its creation. Unknown either way → false (never restart on a guess). */
+function runnerTokenNewerThanWorker(agentName, session) {
+  try {
+    const row = getDb().prepare('SELECT created_at FROM runner_mcp_tokens WHERE agent_name = ?').get(agentName);
+    const minted = Date.parse(row && row.created_at);
+    const launched = Date.parse(session.launched_at || session.created_at);
+    return Number.isFinite(minted) && Number.isFinite(launched) && minted > launched;
+  } catch { return false; }
+}
+
 async function ensureRunnerSession(id, { actor = null, origin = 'human', createdBy = null, beforeLaunch = null } = {}) {
   const prior = runnerEnsureInflight.get(id);
   if (prior) return prior;
@@ -149,17 +161,28 @@ async function startRunner(id, { actor = null } = {}) {
   // MCP servers load when the TUI starts, so a worker TUI that was already
   // running when the tools were (re)wired does not have them. Restart it into the
   // SAME conversation — but never under a live turn.
-  if (wiring.changed && session) {
+  // A token minted AFTER this worker's TUI started cannot be the one the TUI
+  // holds (mint() replaces the pad's token), so its queue calls would be
+  // refused. That happens when a previous Run re-wired the server and then
+  // refused (2026-11-14: a cut-off probe re-minted, Run refused, and the next
+  // Run saw "connected" and left the TUI on the dead token). Treat it exactly
+  // like a fresh wiring: restart into the same conversation when idle.
+  const staleToken = !!(session && runnerTokenNewerThanWorker(project.agent_name, session));
+  if ((wiring.changed || staleToken) && session) {
     const pane = await padTmux.paneState(project.agent_name, session.tmux_id);
     if (pane.live) {
       const turn = session.agent_session_id ? agentStore.readTurn(agent, session.agent_session_id) : null;
       if (turn && turn.state !== 'idle') {
-        await refuse('runner_worker_not_idle', 'The runner tools were just installed in this pad, and the worker must restart to load them, but it is mid-turn. Press Run again when its turn ends.');
+        await refuse('runner_worker_not_idle', wiring.changed
+          ? 'The runner tools were just installed in this pad, and the worker must restart to load them, but it is mid-turn. Press Run again when its turn ends.'
+          : 'The worker TUI holds an outdated runner token (it was re-issued after the TUI started) and must restart to reach the queue, but it is mid-turn. Press Run again when its turn ends.');
       }
       await padTmux.killSession(project.agent_name, session.tmux_id);
       await restartSession(session.id, { actor });
       session = getSession(session.id);
-      runnerHistory.record(getRunner(id), 'worker_restarted', { actor: actor || 'user', reason: 'Restarted the worker TUI into the same conversation so it loads the runner MCP tools.' });
+      runnerHistory.record(getRunner(id), 'worker_restarted', { actor: actor || 'user', reason: wiring.changed
+        ? 'Restarted the worker TUI into the same conversation so it loads the runner MCP tools.'
+        : 'Restarted the worker TUI into the same conversation: its runner token was re-issued after it started.' });
     }
   }
   if (runtime.state === 'projection_error') {

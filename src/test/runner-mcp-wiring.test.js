@@ -156,6 +156,27 @@ it('a re-probe that cannot answer does NOT block Run (an unreadable listing is n
   assert.equal(sends.length, 1);
 });
 
+it('a worker whose TUI predates the pad\'s CURRENT token is restarted even though the server reads connected', async () => {
+  // Live 2026-11-14: a refused Run had re-minted the token; the next Run saw
+  // "connected" (the config has the new token) and left the TUI on the old one.
+  mcpState = { state: 'connected', detail: '' };
+  tokens.mint(PAD);
+  getDb().prepare('UPDATE mission_sessions SET launched_at = ? WHERE id = ?').run(new Date(Date.now() - 60000).toISOString(), session.id);
+  const r = await mission.startRunner(runner.id);
+  assert.equal(r.started, true);
+  assert.equal(kills, 1, 'restarted so it loads the current token');
+  const why = getDb().prepare("SELECT details FROM runner_history WHERE runner_id = ? AND type = 'worker_restarted'").get(runner.id);
+  assert.match(JSON.stringify(why), /re-issued/);
+});
+
+it('a worker launched AFTER the current token was minted is left alone', async () => {
+  mcpState = { state: 'connected', detail: '' };
+  tokens.mint(PAD);
+  getDb().prepare('UPDATE mission_sessions SET launched_at = ? WHERE id = ?').run(new Date(Date.now() + 60000).toISOString(), session.id);
+  await mission.startRunner(runner.id);
+  assert.equal(kills, 0);
+});
+
 it('an idle worker TUI that predates the wiring is restarted into the same conversation', async () => {
   mcpState = { state: 'absent', detail: '' };
   const before = mission.getSession(session.id).agent_session_id;
