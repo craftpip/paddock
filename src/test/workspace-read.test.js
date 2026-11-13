@@ -368,3 +368,19 @@ test('grant: a read-only key may workspace_read, and still may not exec or write
   assert.strictEqual(toolAllowed(scoped, 'workspace_read', 'pad-x'), true);
   assert.strictEqual(toolAllowed(scoped, 'workspace_read', 'pad-y'), false);
 });
+
+test('grep: a [abc] glob class works, and zero files searched is said out loud', () => {
+  assert.ok(helper.globToRe('0[456]-*.md').test('05-claim.md'));
+  assert.ok(!helper.globToRe('0[456]-*.md').test('03-x.md'));
+  assert.ok(helper.globToRe('[!a]*.js').test('b.js'));
+  assert.ok(!helper.globToRe('[!a]*.js').test('a.js'));
+  assert.ok(helper.globToRe('a[.js').test('a[.js'), 'an unclosed [ is a literal');
+  const hit = run({ action: 'grep', path: root, pattern: 'themeBtn', glob: '[a-z]pp.js' });
+  assert.deepStrictEqual(hit.matches.map((m) => path.basename(m.path)), ['app.js']);
+  const none = run({ action: 'grep', path: root, pattern: 'themeBtn', glob: '*.nothing' });
+  assert.strictEqual(none.filesSearched, 0);
+  assert.strictEqual(none.searchedNothing, true);
+  assert.match(none.note, /NOT a confirmed absence/);
+  // Positive twin: a search that did run carries no such flag.
+  assert.ok(!('searchedNothing' in hit));
+});

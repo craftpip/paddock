@@ -2008,7 +2008,9 @@ The helper is a plain CommonJS file so that the tests `require` the same source 
 
 Every response carries `name` (the resolved PAD) and `roots`. For `grep`, `truncated: false` with no
 matches is a confirmed absence over everything in scope, and `truncated: true` means there may be
-more. `diff` without `ref` is the uncommitted work (`diff HEAD`); `show` without `ref` is `HEAD`.
+more. A grep that searched **no** file (a `glob` that matched no name) adds `searchedNothing: true`
+and a `note` saying it is not a confirmed absence. `glob` matches the file name and supports `*`,
+`?` and `[abc]` / `[a-z]` / `[!x]`. `diff` without `ref` is the uncommitted work (`diff HEAD`); `show` without `ref` is `HEAD`.
 A stopped PAD is refused before any `docker exec`, with `plan_list` as the next step.
 
 Roots, containment, the secret denylist and the git hardening are in

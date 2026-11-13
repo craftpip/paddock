@@ -59,8 +59,27 @@ const ALLOW_FILES = ['.env.example', '.env.sample', '.env.template', '.env.dist'
 /** A path through one of these directories is refused whatever the file. */
 const DENY_DIRS = ['.ssh', '.gnupg', '.aws', '.docker', '.kube'];
 
+/** Shell-style glob → RegExp: `*`, `?`, `[abc]` / `[a-z]` / `[!x]`. A `[`
+ *  with no closing `]` is a literal. (A `0[456]-*.md` glob used to be read
+ *  with literal brackets and silently matched nothing.) */
 function globToRe(g) {
-  return new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
+  let out = '';
+  const s = String(g);
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '*') out += '.*';
+    else if (c === '?') out += '.';
+    else if (c === '[') {
+      const end = s.indexOf(']', i + 2);
+      if (end === -1) { out += '\\['; continue; }
+      let body = s.slice(i + 1, end);
+      const neg = body[0] === '!' || body[0] === '^';
+      if (neg) body = body.slice(1);
+      out += `[${neg ? '^' : ''}${body.replace(/[\\\]]/g, '\\$&')}]`;
+      i = end;
+    } else out += c.replace(/[.+^${}()|\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${out}$`, 'i');
 }
 const DENY_RE = DENY_FILES.map(globToRe);
 const ALLOW_RE = ALLOW_FILES.map(globToRe);
@@ -328,6 +347,10 @@ function opGrep(q) {
     // may be more" — the two must never look alike.
     truncated: !!stop,
     ...(stop ? { truncatedReason: stop } : {}),
+    // An absence is only an answer if something was searched. Zero files is
+    // said out loud, because `matches: []` + `truncated: false` alone reads
+    // as "confirmed: nothing there".
+    ...(filesSearched === 0 ? { searchedNothing: true, note: `no file was searched${globRe ? ` — the glob "${q.glob}" matched no file name under ${q.path}` : ''}; this is NOT a confirmed absence` } : {}),
     ...(skippedSecret ? { skippedSecret } : {}),
     ...(skippedBinary ? { skippedBinary } : {}),
     ...(skippedLongLines ? { skippedLongLines } : {}),
@@ -495,4 +518,4 @@ function main() {
   });
 }
 
-module.exports = { handle, main, isSecretName, secretReason, LIMITS, DENY_FILES, DENY_DIRS, GIT_HARDEN, REF_RE };
+module.exports = { handle, main, globToRe, isSecretName, secretReason, LIMITS, DENY_FILES, DENY_DIRS, GIT_HARDEN, REF_RE };
