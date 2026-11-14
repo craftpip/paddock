@@ -40,6 +40,19 @@ describe('MCP Server - Handshake', () => {
   });
 
 
+  it('workspace_read advertises the same numeric bounds the pad-side helper enforces', async () => {
+    const { LIMITS } = require('../services/workspace-read-helper');
+    const t = (await client.listTools()).tools.find((x) => x.name === 'workspace_read');
+    const p = t.inputSchema.properties;
+    assert.equal(p.lines.maximum, LIMITS.readLinesMax);
+    assert.equal(p.lines.minimum, 1);
+    assert.equal(p.from.minimum, 1);
+    assert.equal(p.depth.minimum, 0);
+    assert.equal(p.depth.maximum, LIMITS.listDepthMax);
+    assert.equal(p.limit.minimum, 1);
+    assert.equal(p.limit.maximum, LIMITS.logMax);
+  });
+
   it('initializes and lists the tools', async () => {
     const result = await client.listTools();
     const names = result.tools.map((t) => t.name);

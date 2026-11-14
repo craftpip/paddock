@@ -10,6 +10,7 @@ const vm = require('../services/vm-manager');
 const containerHealth = require('../services/container-health');
 const workspace = require('../services/workspace');
 const workspaceRead = require('../services/workspace-read');
+const { LIMITS: WR_LIMITS } = require('../services/workspace-read-helper');
 const { McpError, ErrorCode } = require('@modelcontextprotocol/sdk/types.js');
 const jobLog = require('../services/job-log');
 
@@ -194,16 +195,16 @@ module.exports = function register(registerToolBound, ctx) {
         name: z.string().describe('PAD name'),
         action: z.enum(['list', 'read', 'grep', 'git']).describe('What to do'),
         path: z.string().optional().describe('list/read/grep: absolute path inside the PAD, e.g. "/www1/steam-gallery/static/app.js"'),
-        from: z.number().int().optional().describe('read: first line (1-based, default 1)'),
-        lines: z.number().int().optional().describe('read: how many lines (default 400, max 2000)'),
-        depth: z.number().int().optional().describe('list: 0 = this folder only (default), up to 4; node_modules/.git/.venv/dist/build are listed but not descended'),
+        from: z.number().int().min(1).optional().describe('read: first line (1-based, default 1)'),
+        lines: z.number().int().min(1).max(WR_LIMITS.readLinesMax).optional().describe('read: how many lines (default 400, max 2000)'),
+        depth: z.number().int().min(0).max(WR_LIMITS.listDepthMax).optional().describe('list: 0 = this folder only (default), up to 4; node_modules/.git/.venv/dist/build are listed but not descended'),
         pattern: z.string().optional().describe('grep: JavaScript regex source, ≤200 chars'),
         ignore_case: z.boolean().optional().describe('grep: case-insensitive'),
         glob: z.string().optional().describe('grep: only files whose NAME matches, e.g. "*.js"'),
         cwd: z.string().optional().describe('git: the repository folder inside the PAD (usually the Mission project folder)'),
         git: z.enum(['status', 'log', 'diff', 'show', 'branch']).optional().describe('git: which read-only command'),
         ref: z.string().optional().describe('git log/diff/show: a commit, branch, tag or range (HEAD~1, main..feature). diff without ref = uncommitted changes; show without ref = HEAD'),
-        limit: z.number().int().optional().describe('git log: number of commits (default 20, max 100)'),
+        limit: z.number().int().min(1).max(WR_LIMITS.logMax).optional().describe('git log: number of commits (default 20, max 100)'),
         paths: z.array(z.string()).optional().describe('git log/diff/show: limit to these files/folders (relative to cwd or absolute)'),
         stat: z.boolean().optional().describe('git diff/show: only the file list and line counts, no patch — the cheap first look before reading patches file by file'),
       },
