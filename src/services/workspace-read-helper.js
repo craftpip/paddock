@@ -59,12 +59,13 @@ const ALLOW_FILES = ['.env.example', '.env.sample', '.env.template', '.env.dist'
 /** A path through one of these directories is refused whatever the file. */
 const DENY_DIRS = ['.ssh', '.gnupg', '.aws', '.docker', '.kube'];
 
-/** Shell-style glob → RegExp: `*`, `?`, `[abc]` / `[a-z]` / `[!x]`. A `[`
- *  with no closing `]` is a literal. (A `0[456]-*.md` glob used to be read
- *  with literal brackets and silently matched nothing.) */
-function globToRe(g) {
+/** Shell-style glob → RegExp: `*`, `?`, `[abc]` / `[a-z]` / `[!x]`, and
+ *  brace alternation `{py,js}` (nestable). A `[` with no closing `]`, and a
+ *  `{` with no closing `}` or no comma, are literals, as in a shell. (A
+ *  `0[456]-*.md` glob, and later a `*.{py,js}` one — the first thing an LLM
+ *  writes — used to match nothing.) */
+function globBody(s) {
   let out = '';
-  const s = String(g);
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (c === '*') out += '.*';
@@ -77,9 +78,25 @@ function globToRe(g) {
       if (neg) body = body.slice(1);
       out += `[${neg ? '^' : ''}${body.replace(/[\\\]]/g, '\\$&')}]`;
       i = end;
+    } else if (c === '{') {
+      let depth = 0, end = -1;
+      const alts = [];
+      let start = i + 1;
+      for (let j = i; j < s.length; j++) {
+        if (s[j] === '{') depth++;
+        else if (s[j] === '}') { depth--; if (depth === 0) { end = j; break; } }
+        else if (s[j] === ',' && depth === 1) { alts.push(s.slice(start, j)); start = j + 1; }
+      }
+      if (end === -1 || !alts.length) { out += '\\{'; continue; }
+      alts.push(s.slice(start, end));
+      out += `(?:${alts.map(globBody).join('|')})`;
+      i = end;
     } else out += c.replace(/[.+^${}()|\]\\]/g, '\\$&');
   }
-  return new RegExp(`^${out}$`, 'i');
+  return out;
+}
+function globToRe(g) {
+  return new RegExp(`^${globBody(String(g))}$`, 'i');
 }
 const DENY_RE = DENY_FILES.map(globToRe);
 const ALLOW_RE = ALLOW_FILES.map(globToRe);

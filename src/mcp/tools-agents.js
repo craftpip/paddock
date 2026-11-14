@@ -200,7 +200,7 @@ module.exports = function register(registerToolBound, ctx) {
         depth: z.number().int().min(0).max(WR_LIMITS.listDepthMax).optional().describe('list: 0 = this folder only (default), up to 4; node_modules/.git/.venv/dist/build are listed but not descended'),
         pattern: z.string().optional().describe('grep: JavaScript regex source, ≤200 chars'),
         ignore_case: z.boolean().optional().describe('grep: case-insensitive'),
-        glob: z.string().optional().describe('grep: only files whose NAME matches, e.g. "*.js"'),
+        glob: z.string().optional().describe('grep: only files whose NAME matches, e.g. "*.js" or "*.{py,js}"'),
         cwd: z.string().optional().describe('git: the repository folder inside the PAD (usually the Mission project folder)'),
         git: z.enum(['status', 'log', 'diff', 'show', 'branch']).optional().describe('git: which read-only command'),
         ref: z.string().optional().describe('git log/diff/show: a commit, branch, tag or range (HEAD~1, main..feature). diff without ref = uncommitted changes; show without ref = HEAD'),

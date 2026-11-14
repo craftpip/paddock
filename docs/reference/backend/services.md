@@ -2010,7 +2010,7 @@ Every response carries `name` (the resolved PAD) and `roots`. For `grep`, `trunc
 matches is a confirmed absence over everything in scope, and `truncated: true` means there may be
 more. A grep that searched **no** file (a `glob` that matched no name) adds `searchedNothing: true`
 and a `note` saying it is not a confirmed absence. `glob` matches the file name and supports `*`,
-`?` and `[abc]` / `[a-z]` / `[!x]`. `diff` without `ref` is the uncommitted work (`diff HEAD`); `show` without `ref` is `HEAD`.
+`?`, `[abc]` / `[a-z]` / `[!x]` and brace alternation `{py,js}` (nestable; an unclosed `{` or one with no comma is literal). `diff` without `ref` is the uncommitted work (`diff HEAD`); `show` without `ref` is `HEAD`.
 git never diffs untracked files, so `diff` without `ref` also lists them under the same path
 limits (`untracked: {files, total, truncated}`, secret-shaped names skipped and counted) with a
 `note`. An empty `stdout` there is not "no new code". `stat: true` on `diff` / `show` returns

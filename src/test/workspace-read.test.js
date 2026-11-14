@@ -375,6 +375,12 @@ test('grep: a [abc] glob class works, and zero files searched is said out loud',
   assert.ok(helper.globToRe('[!a]*.js').test('b.js'));
   assert.ok(!helper.globToRe('[!a]*.js').test('a.js'));
   assert.ok(helper.globToRe('a[.js').test('a[.js'), 'an unclosed [ is a literal');
+  assert.ok(helper.globToRe('*.{py,js}').test('main.py'), 'brace alternation: first arm');
+  assert.ok(helper.globToRe('*.{py,js}').test('app.js'), 'brace alternation: second arm');
+  assert.ok(!helper.globToRe('*.{py,js}').test('app.ts'), 'brace alternation: not a wildcard');
+  assert.ok(helper.globToRe('*.{c,{h,hpp}}').test('x.hpp'), 'nested braces');
+  assert.ok(helper.globToRe('a{.js').test('a{.js'), 'an unclosed { is a literal');
+  assert.ok(helper.globToRe('{x}.md').test('{x}.md'), 'a brace with no comma is a literal');
   const hit = run({ action: 'grep', path: root, pattern: 'themeBtn', glob: '[a-z]pp.js' });
   assert.deepStrictEqual(hit.matches.map((m) => path.basename(m.path)), ['app.js']);
   const none = run({ action: 'grep', path: root, pattern: 'themeBtn', glob: '*.nothing' });
