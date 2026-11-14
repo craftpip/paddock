@@ -17,9 +17,13 @@
 // title-and-esc row followed closely by its body.
 const REASON = 'OpenCode free usage limit reached — subscribe to Go or wait for quota reset';
 
+// The row start is what tells the notice from a quote of it. Its TAIL is not
+// evidence and is often not there: a pane a little narrower than the line
+// clips it mid-word ("[retrying in 15h 28m attemp"), and requiring the closing
+// "attempt #N]" left a parked worker reading "Running" for half an hour.
 function statusNotice(lines) {
   return lines.find((line) =>
-    /^\s*[^\w\n]*Free usage exceeded, subscribe to Go\s*\[retrying in .+ attempt #\d+\]/.test(line)) || null;
+    /^\s*[^\w\n]*Free usage exceeded, subscribe to Go(?:\s*\[|\s*$)/.test(line)) || null;
 }
 
 function modalNotice(lines) {

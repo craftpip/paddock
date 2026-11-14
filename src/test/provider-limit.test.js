@@ -71,3 +71,14 @@ it('runner_get turns a stored usage episode into a retry ETA anchored on when it
   assert.equal(usageLimitEta({ observed_at: row.observed_at, evidence: JSON.stringify({ notice: 'Free limit reached — Subscribe to OpenCode Go', via: 'modal' }) }), null, 'the modal carries no time');
   assert.equal(usageLimitEta({ observed_at: 'x', evidence: '{bad' }), null);
 });
+
+it('a status line CLIPPED by the pane width is still the notice, and still carries its retry time', () => {
+  const clipped = '   ⬝■■■■■■⬝ Free usage exceeded, subscribe to Go [retrying in 15h 28m attemp';
+  const r = screenUsageEvidence({ live: true, text: `  ┃  Build · Big Pickle\n${clipped}` });
+  assert.ok(r, 'a clipped status line is recognised');
+  assert.equal(r.evidence.via, 'status-line');
+  assert.equal(r.evidence.retryIn, '15h 28m');
+  assert.ok(screenUsageEvidence({ live: true, text: ' ⬝⬝ Free usage exceeded, subscribe to Go' }), 'clipped right after "Go"');
+  assert.equal(screenUsageEvidence({ live: true, text: 'The error says Free usage exceeded, subscribe to Go [retrying in 15h 28m attemp' }), null, 'a quote is still not the notice');
+  assert.equal(screenUsageEvidence({ live: true, text: ' ⬝⬝ Free usage exceeded, subscribe to Golang tips' }), null, 'a longer word after Go is not the notice');
+});
