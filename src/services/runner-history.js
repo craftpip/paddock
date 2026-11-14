@@ -10,6 +10,7 @@ const TYPES = {
   run_requested: ['control', 'Run requested'],
   runner_started: ['control', 'Queue supervision started'],
   run_failed: ['control', 'Run could not start'],
+  run_noop: ['control', 'Run changed nothing — the queue was already running'],
   pause_requested: ['control', 'Pause requested'],
   pause_applied: ['control', 'Queue dispatch paused'],
   pause_failed: ['control', 'Pause failed'],

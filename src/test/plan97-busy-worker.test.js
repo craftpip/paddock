@@ -128,3 +128,15 @@ it('positive twin: Run with an idle worker starts and sends exactly one instruct
   await startRunning();
   assert.equal(sends.length, 1);
 });
+
+it('a second Run on a running queue journals a no-op outcome, not a bare request', async () => {
+  await startRunning();
+  turn = busy();
+  const again = await mission.startRunner(runner.id);
+  assert.equal(again.reason, 'already_running');
+  const events = require('../services/runner-history').read(runner.id, { limit: 50 }).groups.flatMap((g) => g.events).map((e) => e.type);
+  const lastReq = events.indexOf('run_requested');
+  assert.notEqual(lastReq, -1, 'the request is journaled');
+  assert.equal(events[0], 'run_noop', `the newest event says the press changed nothing (got ${events.slice(0, 3)})`);
+  assert.equal(sends.length, 1, 'and nothing was typed');
+});

@@ -308,7 +308,13 @@ async function startRunner(id, { actor = null } = {}) {
     ? agentStore.readTurn(agent, session.agent_session_id)
     : null;
   const interruptedTurn = startTurn?.state === 'idle' && startTurn.outcome === 'error';
-  if (runtime.state === 'running' && !interruptedTurn) return { started: false, reason: 'already_running', runner: getRunner(id) };
+  if (runtime.state === 'running' && !interruptedTurn) {
+    // A no-op press still gets an outcome in the journal: a bare
+    // `run_requested` with nothing after it reads as a Run that is pending
+    // or that silently failed.
+    runnerHistory.record(runner, 'run_noop', { actor: actor || 'user', code: 'already_running' });
+    return { started: false, reason: 'already_running', runner: getRunner(id) };
+  }
   await ensureRunnerIndex(agent, project);
   // Plan 91 §Phase 4: check template health explicitly BEFORE the eligibility
   // gate, so a corrupt set refuses with its own code — the worker may be
