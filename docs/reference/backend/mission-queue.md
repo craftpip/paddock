@@ -304,6 +304,18 @@ Run is an explicit control intent, separate from whether an instruction may be s
   session id). The next pass after the answer carries on. A runner stopped on a dialog by an
   older build (`reason_code: permission_dialog`) is lifted by `observeQuotaStops` once the dialog
   is gone; Run refuses with `mission_permission_pending` while it still shows.
+- **Auto-allow** (`auto_allow_permissions`, Configure → *Auto-allow permission prompts*, off by
+  default) answers those dialogs itself. `observeRunnerPermissions` runs every 5 s
+  (`startAutoAllowLoop`, started at boot) over every runner with the setting on, captures its
+  worker session's pane and, on a dialog, calls `answerPermission(…, 'once')`. It watches the
+  **session**, not the run: a task an orchestrator typed in with `mission_send` parks the pane
+  the same way while the runner reads `complete`. It never answers **Allow always**, and it skips
+  a solo-locked session. Each answer writes a `permission_auto_allowed` journal row (a failure
+  writes `permission_auto_failed`) and a Mission audit row `permission_auto_allow`, both carrying
+  the parsed request. Only a human sets it: the REST create/update take `autoAllowPermissions`
+  and store 1 only for a strict `true`, and no MCP tool takes the field. While it is on, the
+  banner reads "Auto-allow is on" (tone `info`), and the MCP brief carries
+  `auto_allow_permissions: true` with a `next` that says there is nothing to answer.
 - **Running, worker turn ended in an error:** `scheduler.recoveryRequired` is set, the page shows
   Run queue instead of Pause queue, and Run retires the interrupted operation and sends one fresh
   instruction. The watcher never does this on its own.
