@@ -46,6 +46,8 @@ const TYPES = {
   worker_stalled: ['recovery', 'Worker turn abandoned — not running in the pane'],
   delivery_unconfirmed: ['control', 'Instruction delivery unconfirmed'],
   dispatch_failed: ['control', 'Worker instruction could not be sent'],
+  permission_auto_allowed: ['input', 'Permission prompt allowed automatically (Allow once)'],
+  permission_auto_failed: ['input', 'Permission prompt could not be answered automatically'],
 };
 
 // Journal metadata, never a second transcript or copy of user answers/scripts.

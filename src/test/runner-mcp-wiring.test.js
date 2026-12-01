@@ -362,6 +362,52 @@ it('a stale permission stop from an older build is lifted once the dialog is gon
   assert.notEqual(runnerTransition.getRuntime(runner.id).state, 'waiting_input');
 });
 
+// Auto-allow (runner setting): the observer answers the worker session's
+// permission dialog "Allow once" — only when the human turned it on, never on a
+// solo-locked session, and with the request written to the runner's history.
+it('auto-allow answers a worker permission dialog with Allow once, only when the runner opted in', async () => {
+  const realKeys = tmux.sendKeys;
+  const keys = [];
+  let showing = true;
+  tmux.sendKeys = async (_pad, _tmux, k) => { keys.push(k); showing = false; return { keys: k.length }; };
+  tmux.captureScreen = async () => ({ live: true, text: showing ? DIALOG : 'esc interrupt ctrl+p commands' });
+  try {
+    // Off (the default): the dialog stays for the human.
+    assert.equal(await mission.observeRunnerPermissions(), 0);
+    assert.deepEqual(keys, [], 'nothing pressed while auto-allow is off');
+    // An omitted / non-true value never turns it on (S30).
+    await mission.updateRunner(runner.id, { autoAllowPermissions: 'yes' });
+    assert.equal(mission.getRunner(runner.id).auto_allow_permissions, 0);
+
+    await mission.updateRunner(runner.id, { autoAllowPermissions: true });
+    assert.equal(mission.getRunner(runner.id).auto_allow_permissions, 1);
+    // Solo-locked: the human is driving alone, so it is theirs to answer.
+    getDb().prepare('UPDATE mission_sessions SET locked = 1 WHERE id = ?').run(session.id);
+    assert.equal(await mission.observeRunnerPermissions(), 0);
+    assert.deepEqual(keys, [], 'a locked session is left alone');
+    getDb().prepare('UPDATE mission_sessions SET locked = 0 WHERE id = ?').run(session.id);
+
+    // The runner is NOT running (never started): the session is still watched,
+    // because an orchestrator's mission_send task parks it just the same.
+    assert.equal(await mission.observeRunnerPermissions(), 1);
+    assert.deepEqual(keys, [['Home', 'Enter']], 'Allow once — the FIRST option, never Allow always');
+    const row = getDb().prepare("SELECT * FROM runner_history WHERE runner_id = ? AND type = 'permission_auto_allowed'").get(runner.id);
+    assert.ok(row, 'journalled');
+    assert.match(JSON.parse(row.details).reason, /Access external directory \/proc\/self/);
+
+    // No dialog: nothing pressed.
+    assert.equal(await mission.observeRunnerPermissions(), 0);
+    assert.equal(keys.length, 1);
+
+    // The brief tells an orchestrator it need not answer.
+    showing = true;
+    const { runnerBrief } = require('../mcp/tools-runners');
+    assert.equal((await runnerBrief(runner.id)).auto_allow_permissions, true);
+  } finally {
+    tmux.sendKeys = realKeys;
+  }
+});
+
 it('an adopted turn owns its plan: the worker can close the item it was already working on', async () => {
   const r = await mission.startRunner(runner.id);
   assert.equal(r.started, true);

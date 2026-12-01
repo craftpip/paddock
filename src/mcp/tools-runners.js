@@ -32,6 +32,7 @@ function nextStep(runnerId, b) {
   const blocked = b.blocked[0];
   if (b.state === 'setup_required') return `The queue is not set up: call queue_ensure {runner_id: "${runnerId}"}.`;
   if (b.state === 'projection_error') return `The QUEUE.md file was edited by hand and no longer matches the server queue. A human must regenerate it from the Mission page (Regenerate).`;
+  if (b.waiting_for === 'permission' && b.auto_allow_permissions) return `The worker is on a permission dialog (${b.reason || 'a tool call needs approval'}), and this runner has auto-allow on: Paddock answers it "Allow once" within a few seconds. Nothing to do — read runner_get again shortly.`;
   if (b.waiting_for === 'permission') return `The worker is waiting on a permission dialog (${b.reason || 'a tool call needs approval'}). Read it with mission_sessions {session_id: "${b.session?.id}"}, then answer with mission_permission_answer {session_id: "${b.session?.id}", choice: "once" | "reject"} — reject anything the plan did not need. The queue continues by itself afterwards.`;
   if (blocked && b.can.resolve === true) return `The worker asked: "${blocked.question}". Answer with agent_queue_resolve_need_input {runner_id: "${runnerId}", item_id: "${blocked.item_id}", answer: "..."} — the worker then continues on its own.`;
   if (blocked) return `Plan ${blocked.plan} is waiting for input ("${blocked.question}"), but answering is not possible right now: ${b.can.resolve}.`;
@@ -90,6 +91,9 @@ async function runnerBrief(runnerId) {
     session,
     // Plan 130: the model this queue runs on (null = the worker keeps its own).
     model: runner.model || null,
+    // Auto-allow: permission dialogs in this runner's worker session are
+    // answered "Allow once" by Paddock. Set by a human in Configure, never here.
+    auto_allow_permissions: runner.auto_allow_permissions === 1 || runner.auto_allow_permissions === true,
     state: ex.state || null,
     label: ex.label || null,
     reason: ex.reason || null,

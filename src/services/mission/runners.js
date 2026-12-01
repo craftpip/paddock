@@ -142,7 +142,7 @@ function newRunnerId() {
 async function createRunner({ projectId, name, sessionId, queueFile = 'QUEUE.md',
   idleGraceMs = 120000, minNudgeIntervalMs = 120000, noProgressBudget = 3,
   compactionGraceMs = 300000, longCommandThresholdMs = 1800000,
-  recoverExited = true, recoveryBudget = 3, promptTemplates = undefined, actor = null } = {}) {
+  recoverExited = true, recoveryBudget = 3, autoAllowPermissions = false, promptTemplates = undefined, actor = null } = {}) {
   const project = getProject(projectId);
   let normalizedQueueFile;
   try {
@@ -199,13 +199,14 @@ async function createRunner({ projectId, name, sessionId, queueFile = 'QUEUE.md'
       INSERT INTO infinite_runners (id, name, project_id, session_id, queue_file,
         idle_grace_ms, min_nudge_interval_ms, no_progress_budget,
         compaction_grace_ms, long_command_threshold_ms, recover_exited, recovery_budget,
-        prompt_templates_json, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        auto_allow_permissions, prompt_templates_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id, name, projectId, boundSessionId, normalizedQueueFile,
       idleGraceMs, minNudgeIntervalMs, noProgressBudget,
       compactionGraceMs, longCommandThresholdMs,
       recoverExited ? 1 : 0, recoveryBudget,
+      autoAllowPermissions === true ? 1 : 0,
       promptTemplatesJson,
       now, now
     );
@@ -381,7 +382,7 @@ function listAllRunners({ allow = null } = {}) {
  *  contract: omitted preserves, explicit null resets to defaults, a complete
  *  object replaces after validation. */
 async function updateRunner(id, { name, idleGraceMs, minNudgeIntervalMs, noProgressBudget,
-  queueFile = undefined, compactionGraceMs, longCommandThresholdMs, recoverExited, recoveryBudget, promptTemplates = undefined, model = undefined }) {
+  queueFile = undefined, compactionGraceMs, longCommandThresholdMs, recoverExited, recoveryBudget, autoAllowPermissions, promptTemplates = undefined, model = undefined }) {
   const runner = getRunner(id);
   if (!runner) throw new MissionError('runner_not_found', `Runner ${id} not found`);
   if (queueFile !== undefined) {
@@ -428,6 +429,9 @@ async function updateRunner(id, { name, idleGraceMs, minNudgeIntervalMs, noProgr
   if (longCommandThresholdMs !== undefined) { updates.push('long_command_threshold_ms = ?'); params.push(longCommandThresholdMs); }
   if (recoverExited !== undefined) { updates.push('recover_exited = ?'); params.push(recoverExited ? 1 : 0); }
   if (recoveryBudget !== undefined) { updates.push('recovery_budget = ?'); params.push(recoveryBudget); }
+  // Strictly `true` turns it on: an omitted or malformed value must never read
+  // as consent to answer permission dialogs (S30).
+  if (autoAllowPermissions !== undefined) { updates.push('auto_allow_permissions = ?'); params.push(autoAllowPermissions === true ? 1 : 0); }
   const promptJson = parsePromptTemplatesInput(promptTemplates);
   if (promptJson !== PROMPT_TEMPLATES_PRESERVE) { updates.push('prompt_templates_json = ?'); params.push(promptJson); }
   if (!updates.length) return withPromptTemplates(getRunner(id));

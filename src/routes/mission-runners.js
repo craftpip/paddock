@@ -289,6 +289,7 @@ module.exports = function register(app, ctx) {
         longCommandThresholdMs: req.body.longCommandThresholdMs,
         recoverExited: req.body.recoverExited,
         recoveryBudget: req.body.recoveryBudget,
+        autoAllowPermissions: req.body.autoAllowPermissions,
         // Absent key is `undefined` → preserve; explicit null resets to defaults.
         promptTemplates: req.body.promptTemplates,
         // Plan 130: absent → keep, null → clear, string → set.

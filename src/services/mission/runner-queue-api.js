@@ -238,6 +238,7 @@ function runnerQueueExecution(runner, queue, scheduler, { items = null, workerBu
     pauseMode: runner.pause_mode || null,
     workerBusy,
     stopCode: runtime?.reason_code || null,
+    autoAllow: runner.auto_allow_permissions === 1,
   });
 }
 

@@ -40,7 +40,7 @@ const nameOf = (items, ref) => {
 function buildExecution({
   runtimeState = null, queueCondition = 'ok', queueError = null, items = [], summary = null,
   scheduler = {}, operation = null, outstanding = false, pauseMode = null, workerBusy = false,
-  stopCode = null,
+  stopCode = null, autoAllow = false,
 } = {}) {
   const projectionError = queueCondition === 'projection_error';
   const state = projectionError ? 'projection_error'
@@ -98,7 +98,9 @@ function buildExecution({
 
   let banner = null;
   if (permissionWait) {
-    banner = { kind: 'permission', tone: 'warning', text: `${scheduler.reason || 'The worker is waiting on a permission dialog'}. Answer it in the session (Allow once or Reject); the queue continues by itself.` };
+    banner = autoAllow
+      ? { kind: 'permission', tone: 'info', text: `${scheduler.reason || 'The worker is waiting on a permission dialog'}. Auto-allow is on: it is answered "Allow once" within a few seconds.` }
+      : { kind: 'permission', tone: 'warning', text: `${scheduler.reason || 'The worker is waiting on a permission dialog'}. Answer it in the session (Allow once or Reject); the queue continues by itself.` };
   }
   if (quotaStop) {
     banner = { kind: 'usage_limit', tone: 'warning', text: `${scheduler.reason || 'The provider\'s usage limit was reached'}. Nothing needs answering: once the limit resets, press Run queue to continue (it checks the worker's screen first). To recover automatically, set up a usage_exhausted script in Configure → Callbacks.` };

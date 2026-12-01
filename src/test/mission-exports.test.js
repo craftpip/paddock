@@ -129,6 +129,8 @@ const SURFACE = [
   'observeRunnerQueues',
   'observeRunnerUsage',
   'observeQuotaStops',
+  'observeRunnerPermissions',
+  'startAutoAllowLoop',
   'RUNNER_CONTROL_STATES',
   'RUNNER_HEALTH_STATES'
 ];

@@ -93,6 +93,7 @@ export default function RunnerDialog({ runner, project, session, onClose }) {
   const [compactionGraceMs, setCompactionGraceMs] = useDraftState(draftPrefix + 'compaction', runner?.compaction_grace_ms || 300000)
   const [longCommandThresholdMs, setLongCommandThresholdMs] = useDraftState(draftPrefix + 'long', runner?.long_command_threshold_ms || 1800000)
   const [recoverExited, setRecoverExited] = useDraftState(draftPrefix + 'recover', runner?.recover_exited ?? true)
+  const [autoAllow, setAutoAllow] = useDraftState(draftPrefix + 'autoAllow', !!runner?.auto_allow_permissions)
   // Plan 130: the model this queue runs on ('' = the worker keeps its own).
   const [queueModel, setQueueModel] = useState(runner?.model || '')
   const [modelOptions, setModelOptions] = useState(null)
@@ -289,14 +290,14 @@ export default function RunnerDialog({ runner, project, session, onClose }) {
   const latestResultFor = (event) => cbHistory.find((h) => h.event === event) || null
   const settingsSnapshot = useMemo(() => JSON.stringify({
     name, sessionId, idleGraceMs, minNudgeIntervalMs, noProgressBudget,
-    compactionGraceMs, longCommandThresholdMs, recoverExited, recoveryBudget, queueFile, useExisting, queueModel,
-  }), [name, sessionId, idleGraceMs, minNudgeIntervalMs, noProgressBudget, compactionGraceMs, longCommandThresholdMs, recoverExited, recoveryBudget, queueFile, useExisting, queueModel])
+    compactionGraceMs, longCommandThresholdMs, recoverExited, autoAllow, recoveryBudget, queueFile, useExisting, queueModel,
+  }), [name, sessionId, idleGraceMs, minNudgeIntervalMs, noProgressBudget, compactionGraceMs, longCommandThresholdMs, recoverExited, autoAllow, recoveryBudget, queueFile, useExisting, queueModel])
   const initialSettings = useMemo(() => JSON.stringify({
     name: runner?.name || '', sessionId: runner?.session_id || session?.id || '',
     idleGraceMs: runner?.idle_grace_ms || 120000, minNudgeIntervalMs: runner?.min_nudge_interval_ms || 120000,
     noProgressBudget: runner?.no_progress_budget || 3, compactionGraceMs: runner?.compaction_grace_ms || 300000,
     longCommandThresholdMs: runner?.long_command_threshold_ms || 1800000,
-    recoverExited: runner?.recover_exited ?? true, recoveryBudget: runner?.recovery_budget || 3,
+    recoverExited: runner?.recover_exited ?? true, autoAllow: !!runner?.auto_allow_permissions, recoveryBudget: runner?.recovery_budget || 3,
     queueFile: runner?.queue_file || 'QUEUE.md',
     useExisting: !!(runner?.session_id || session?.id),
     queueModel: runner?.model || '',
@@ -360,6 +361,7 @@ export default function RunnerDialog({ runner, project, session, onClose }) {
         compactionGraceMs: Number(compactionGraceMs),
         longCommandThresholdMs: Number(longCommandThresholdMs),
         recoverExited,
+        autoAllowPermissions: autoAllow === true,
         recoveryBudget: Number(recoveryBudget),
         queueFile,
         promptTemplates,
@@ -646,6 +648,22 @@ export default function RunnerDialog({ runner, project, session, onClose }) {
               <label htmlFor="msn-recover-exited" className="msn-field-label text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                 Recover exited worker
               </label>
+            </div>
+
+            <div className="msn-field msn-field-auto-allow flex flex-col gap-1">
+              <div className="flex items-center gap-2">
+                <Switch
+                  checked={autoAllow}
+                  onChange={setAutoAllow}
+                  id="msn-auto-allow"
+                />
+                <label htmlFor="msn-auto-allow" className="msn-field-label text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Auto-allow permission prompts
+                </label>
+              </div>
+              <span className="msn-auto-allow-hint text-[11px] text-ink-faint">
+                Answers every permission prompt in this worker session with Allow once, whoever started the task, so it never waits for you. Each one is logged in the runner's history.
+              </span>
             </div>
 
             {editing && canRemove && (

@@ -829,6 +829,7 @@ setInterval(() => {
     .catch((e) => console.error('[runner watch]', e.message))
     .finally(() => { runnerWatchRunning = false; });
 }, 20000);
+mission.startAutoAllowLoop(); // runner setting: answer opted-in workers' permission prompts
 // Callback baseline + pump on the same cadence, independently guarded: a slow
 // script must never hold up supervision, and supervision must never hold up a
 // due callback.

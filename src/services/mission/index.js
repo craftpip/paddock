@@ -135,6 +135,8 @@ module.exports = {
   observeRunnerQueues: scheduler.observeRunnerQueues,
   observeRunnerUsage: scheduler.observeRunnerUsage,
   observeQuotaStops: scheduler.observeQuotaStops,
+  observeRunnerPermissions: scheduler.observeRunnerPermissions,
+  startAutoAllowLoop: scheduler.startAutoAllowLoop,
   RUNNER_CONTROL_STATES: runners.RUNNER_CONTROL_STATES,
   RUNNER_HEALTH_STATES: runners.RUNNER_HEALTH_STATES,
 };

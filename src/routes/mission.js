@@ -405,6 +405,7 @@ module.exports = function register(app, ctx) {
         longCommandThresholdMs: req.body.longCommandThresholdMs,
         recoverExited: req.body.recoverExited,
         recoveryBudget: req.body.recoveryBudget,
+        autoAllowPermissions: req.body.autoAllowPermissions,
         promptTemplates: req.body.promptTemplates,
       });
       res.json({ runner: mission.publicRunner(runner) });

@@ -19,6 +19,8 @@ Object.assign(exports, {
   observeRunnerQueues,
   observeRunnerUsage,
   observeQuotaStops,
+  observeRunnerPermissions,
+  startAutoAllowLoop,
 });
 
 const crypto = require('crypto');
@@ -36,7 +38,7 @@ const { MissionError } = require('./errors');
 const { getProject } = require('./projects');
 const { getSession, tryAdoptConversation } = require('./sessions');
 const { restartSession } = require('./session-lifecycle');
-const { detectPermission, sendVerdict, sendText, awaitExactReceipt } = require('./session-io');
+const { detectPermission, sendVerdict, sendText, awaitExactReceipt, answerPermission } = require('./session-io');
 const { busyForSessions } = require('./liveness');
 const { getRunnerForSupervision, syncQueuePausedMarker, getRunner, setRunnerReason, canonicalQueueProjection } = require('./runners');
 const { renderRunnerPrompt, effectivePromptTemplates } = require('./runner-prompts');
@@ -103,6 +105,65 @@ async function observeRunnerUsage() {
   }
   return recorded;
 }
+/** Auto-allow (a runner setting, off by default): a runner whose
+ *  `auto_allow_permissions` is on gets every permission dialog in its worker
+ *  session answered "Allow once" — never "Allow always", which would be a
+ *  durable change to the pad's permissions on the human's behalf.
+ *
+ *  It watches the worker SESSION, not the run: the session is also typed into
+ *  by the human and by orchestrators (mission_send), and a dialog raised by
+ *  their task parks the pane exactly the same while the runner itself reads
+ *  "complete". A solo-locked session is the human driving alone, so it is
+ *  left to them. Each answer is a runner journal row and a Mission audit row
+ *  naming the request, so what was allowed stays readable afterwards.
+ *  Returns how many dialogs were answered. */
+async function observeRunnerPermissions() {
+  const runners = getDb().prepare('SELECT * FROM infinite_runners WHERE auto_allow_permissions = 1 AND session_id IS NOT NULL').all();
+  let answered = 0;
+  for (const runner of runners) {
+    try {
+      const session = getSession(runner.session_id);
+      if (!session || session.locked) continue;
+      const project = getProject(session.project_id);
+      if (!project) continue;
+      const shot = await padTmux.captureScreen(project.agent_name, session.tmux_id, 40).catch(() => null);
+      if (!shot?.live) continue;
+      const perm = detectPermission(shot.text);
+      if (!perm) continue;
+      const what = `${perm.tool || 'a tool call'}${perm.path ? ` (${perm.path})` : ''}`;
+      try {
+        const r = await answerPermission(session.id, 'once');
+        runnerHistory.record(runner, 'permission_auto_allowed', { actor: 'auto-allow', reason: what });
+        require('./sessions').audit(project, 'permission_auto_allow', { actor: 'auto-allow', session, details: what });
+        if (!r.stillPending) answered++;
+      } catch (e) {
+        runnerHistory.record(runner, 'permission_auto_failed', { actor: 'auto-allow', severity: 'warning', reason: `${what}: ${e.message}`, code: e.code || '' });
+      }
+    } catch (e) {
+      console.error(`[auto-allow] ${runner.id}:`, e.message);
+    }
+  }
+  return answered;
+}
+
+/** The auto-allow loop: its own fast cadence, since a parked pane is a stalled
+ *  turn and the other observer passes may be slow; guarded so passes never
+ *  overlap. Started once at boot. */
+let autoAllowTimer = null;
+function startAutoAllowLoop(intervalMs = 5000) {
+  if (autoAllowTimer) return autoAllowTimer;
+  let running = false;
+  autoAllowTimer = setInterval(() => {
+    if (running) return;
+    running = true;
+    observeRunnerPermissions()
+      .catch((e) => console.error('[auto-allow]', e.message))
+      .finally(() => { running = false; });
+  }, intervalMs);
+  autoAllowTimer.unref?.();
+  return autoAllowTimer;
+}
+
 /** A provider quota stop must not outlive the quota. The stop is set from a
  *  definitive screen notice, but nothing re-checked it, so a runner stayed
  *  "Usage limit" for days after opencode was answering again (a human typing

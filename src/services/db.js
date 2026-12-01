@@ -349,6 +349,7 @@ function migrate(db) {
       long_command_threshold_ms INTEGER NOT NULL DEFAULT 1800000,
       recover_exited INTEGER NOT NULL DEFAULT 1,
       recovery_budget INTEGER NOT NULL DEFAULT 3,
+      auto_allow_permissions INTEGER NOT NULL DEFAULT 0,
       run_generation INTEGER NOT NULL DEFAULT 0,
       last_progress_at TEXT,
       last_nudge_at TEXT,
@@ -697,6 +698,9 @@ function migrate(db) {
     ['stop_origin', 'TEXT'],
     ['stop_at', 'TEXT'],
     ['marker_sync_error', 'TEXT'],
+    // Auto-allow: the worker session's permission dialogs are answered "Allow
+    // once" by the observer. Off by default — it is a policy the human opts into.
+    ['auto_allow_permissions', 'INTEGER NOT NULL DEFAULT 0'],
   ]) {
     if (!runnerCols.includes(col)) db.exec(`ALTER TABLE infinite_runners ADD COLUMN ${col} ${decl}`);
   }
