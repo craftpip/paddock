@@ -33,10 +33,10 @@ function argv(d, script, opts) {
 }
 
 /** Run a short script. Never rejects: { code, out, err, offline }. */
-function run(d, script, dataDir, timeout = 15000, input) {
+function run(d, script, dataDir, timeout = 15000, input, encoding = 'utf8') {
   const [cmd, args] = argv(d, script, { dataDir });
   return new Promise((resolve) => {
-    const child = execFile(cmd, args, { timeout, maxBuffer: 32 * 1024 * 1024 }, (e, out, err) => {
+    const child = execFile(cmd, args, { timeout, maxBuffer: 40 * 1024 * 1024, encoding }, (e, out, err) => {
       const code = e ? (typeof e.code === 'number' ? e.code : 255) : 0;
       // 255 is ssh's own failure code, so the device could not be reached.
       resolve({ code, out, err: String(err || '').trim(), offline: code === 255 });
@@ -165,6 +165,27 @@ f=$f/${q(name)}; cat >"$f" && [ "$(wc -c <"$f")" -eq ${data.length} ] || { rm -f
   return { ...r, path: r.out.trim() };
 }
 
+/** Read a file that a program in the session named. `names` are the ways to read what was on screen, the likeliest first. A name without
+ *  a folder in front is looked for from the folder the program is in, its git repository and the tab's folder; then anywhere in that repository.
+ *  Gives { code, path, size, data }; 49: not there, 50: a folder, 51: not readable. Larger than `max`: no data. */
+async function getFile(d, session, { names, dir, user, max }, dataDir) {
+  const look = `at=$1; top=$(cd "$at" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null); own=$2; shift 2; folder=
+case $own in "~") own=$HOME;; "~/"*) own=$HOME/\${own#"~/"};; esac
+out() { [ -d "$1" ] && folder=1; [ -f "$1" ] || return 0; [ -r "$1" ] || exit 51
+n=$(($(wc -c <"$1"))); printf '%s\\n%s\\n' "$1" "$n"; [ "$n" -gt ${max} ] || cat "$1"; exit 0; }
+for p in "$@"; do case $p in "~/"*) out "$HOME/\${p#"~/"}";; /*) out "$p";; *) for b in "$at" "$top" "$own"; do [ -z "$b" ] || out "$b/$p"; done;; esac; done
+[ -z "$folder" ] || exit 50
+[ -z "$top" ] || for p in "$@"; do case $p in /*|"~"*|.*/*) ;; *)
+found=$(cd "$top" && git -c core.quotePath=false ls-files -co --exclude-standard -- ":(glob)**/$p" 2>/dev/null | head -n 2)
+[ "$(printf '%s\\n' "$found" | wc -l)" -eq 1 ] && [ -n "$found" ] && out "$top/$found";; esac; done; exit 49`;
+  const args = names.map(q).join(' ');
+  const r = await run(d, d.container
+    ? `docker exec ${user ? `-u ${q(user)} ` : ''}${q(d.container)} sh -c ${q(look)} sh ${q(dir)} ${q(dir)} ${args}`
+    : `at=$(${TMUX} display-message -p -t =${session}: '#{pane_current_path}' 2>/dev/null); sh -c ${q(look)} sh "$at" ${q(dir)} ${args}`, dataDir, 60000, undefined, 'buffer');
+  const a = r.out.indexOf(10); const b = r.out.indexOf(10, a + 1);
+  return r.code === 0 && b > 0 ? { ...r, path: r.out.toString('utf8', 0, a), size: +r.out.toString('utf8', a + 1, b), data: r.out.subarray(b + 1) } : r;
+}
+
 /** Lines that have scrolled off the session's screen. */
 async function history(d, session, dataDir) {
   const r = await run(d, `n=$(${TMUX} display-message -p -t =${session}: '#{history_size}') && [ "$n" -gt 0 ] && `
@@ -174,10 +195,10 @@ async function history(d, session, dataDir) {
 
 /** A real PTY on `tmux attach`. `-d` detaches whoever else was attached. */
 function attach(d, session, { cols, rows }, dataDir) {
-  const [cmd, args] = argv(d, `${TMUX} set-option -gw fill-character ' ' 2>/dev/null; exec ${TMUX} attach-session -t =${session}`, { tty: true, dataDir });
+  const [cmd, args] = argv(d, `${TMUX} set-option -gw fill-character ' ' 2>/dev/null; ${TMUX} set-option -sq 'terminal-features[97]' 'xterm*:hyperlinks' 2>/dev/null; exec ${TMUX} attach-session -t =${session}`, { tty: true, dataDir });
   return pty.spawn(cmd, args, {
     name: 'xterm-256color', cols, rows, cwd: '/', env: { ...process.env, TERM: 'xterm-256color' },
   });
 }
 
-module.exports = { q, qPath, argv, run, folderExists, create, status, screens, foreground, installed, scanContainers, containerSetup, killInContainer, kill, repaint, folders, history, putFile, attach };
+module.exports = { q, qPath, argv, run, folderExists, create, status, screens, foreground, installed, scanContainers, containerSetup, killInContainer, kill, repaint, folders, history, putFile, getFile, attach };

@@ -1,6 +1,8 @@
 const $ = (id) => document.getElementById(id);
-let request = ''; let busy = false;
-const say = (id, text = '') => { $(id).textContent = text; $(id).hidden = !text; };
+const START = 'Your terminals keep running while you are away.';
+let ways = {}; let request = ''; let busy = false; let ends = 0; let sentAt = 0; let bot = '';
+$('host').textContent = location.hostname;
+
 async function post(call, body = {}) {
   let r;
   try { r = await fetch(`/api/signin/${call}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error("Termy can't be reached."); }
@@ -11,31 +13,73 @@ async function post(call, body = {}) {
 /** One thing at a time; a problem is shown below. */
 async function attempt(work) {
   if (busy) return;
-  busy = true; say('error');
-  try { await work(); } catch (e) { say('error', e.message); }
+  busy = true; $('error').textContent = '';
+  try { await work(); } catch (e) { $('error').textContent = e.message; }
   busy = false;
 }
-function askCode(text) {
-  say('lead', text); $('codeForm').hidden = false; $('have').hidden = true; $('passwordForm').hidden = true;
-  $('send').textContent = 'Send a new code'; $('send').className = 'plain'; $('code').value = ''; $('code').focus();
+
+/** 'start', 'code' (one was sent) or 'spare' */
+function step(name) {
+  const start = name === 'start';
+  $('title').textContent = name === 'code' ? 'Type your code' : 'Sign in to Termy';
+  $('lead').textContent = start ? START : name === 'spare' ? 'Eight digits, made on the machine Knock runs on.' : '';
+  $('passwordForm').hidden = !start || !ways.password;
+  $('send').hidden = !start || !ways.knock || ways.password;
+  $('useCode').hidden = !start || !(ways.knock && ways.password);
+  $('codeForm').hidden = $('again').hidden = name !== 'code';
+  $('spareForm').hidden = name !== 'spare'; $('useSpare').hidden = !start || !ways.knock; $('back').hidden = start;
+  $('bar').hidden = !start; // the cursor is now where the code goes
+  ends = name === 'code' ? ends : 0; $('error').textContent = '';
+  if (name === 'code') { $('code').value = ''; drawCode(); tick(); }
+  (name === 'code' ? $('code') : name === 'spare' ? $('spare') : ways.password ? $('password') : $('send')).focus({ preventScroll: true });
 }
-$('passwordForm').onsubmit = (e) => { e.preventDefault(); attempt(async () => { try { await post('password', { password: $('password').value }); location.reload(); } catch (x) { $('password').select(); throw x; } }); };
-$('send').onclick = () => attempt(async () => {
-  const was = $('send').textContent; $('send').disabled = true; $('send').textContent = 'Sending…';
-  try { const r = await post('send'); request = r.request; askCode(`${r.channel} sent you a code. It works for ${Math.round(r.seconds / 60)} minutes.`); } catch (e) { $('send').textContent = was; throw e; } finally { $('send').disabled = false; }
+function drawCode(look = '') {
+  const typed = $('code').value;
+  [...$('six').querySelectorAll('span')].forEach((s, i) => { s.textContent = typed[i] || ''; s.className = i === typed.length ? 'next' : ''; });
+  $('six').className = `six ${look}`;
+}
+function tick() {
+  if (!ends) return;
+  const left = Math.max(0, Math.round((ends - Date.now()) / 1000));
+  $('lead').textContent = left ? `${bot} sent it to you. It works for ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.` : 'That code has expired.';
+  const wait = Math.ceil((sentAt + 20000 - Date.now()) / 1000); // Knock sends one per 20 seconds
+  $('again').disabled = wait > 0; $('again').textContent = wait > 0 ? `Send a new code in ${wait}s` : 'Send a new code';
+}
+setInterval(tick, 500);
+
+const send = (button) => attempt(async () => {
+  const was = button.textContent; button.disabled = true; button.textContent = 'Sending…';
+  try {
+    const r = await post('send');
+    request = r.request; bot = r.channel; sentAt = Date.now(); ends = sentAt + r.seconds * 1000;
+    step('code');
+  } finally { button.disabled = false; if (button !== $('again') || !ends) button.textContent = was; tick(); }
 });
-$('have').onclick = () => { say('error'); askCode('Type the code you have.'); };
-const verify = () => attempt(async () => { try { await post('verify', { request, code: $('code').value }); location.reload(); } catch (e) { $('code').select(); throw e; } });
-$('codeForm').onsubmit = (e) => { e.preventDefault(); verify(); };
-$('code').oninput = () => { if (request && /^\d{6}$/.test($('code').value.trim())) verify(); };
+$('send').onclick = () => send($('send')); $('useCode').onclick = () => send($('useCode')); $('again').onclick = () => send($('again'));
+$('useSpare').onclick = () => step('spare'); $('back').onclick = () => step('start');
+
+$('passwordForm').onsubmit = (e) => { e.preventDefault(); attempt(async () => { try { await post('password', { password: $('password').value }); location.reload(); } catch (x) { $('password').select(); throw x; } }); };
+$('spareForm').onsubmit = (e) => { e.preventDefault(); attempt(async () => { try { await post('verify', { code: $('spare').value }); location.reload(); } catch (x) { $('spare').select(); throw x; } }); };
+$('codeForm').onsubmit = (e) => e.preventDefault();
+const verify = () => attempt(async () => {
+  try { await post('verify', { request, code: $('code').value }); drawCode('right'); location.reload(); } catch (e) { drawCode('wrong'); throw e; }
+});
+$('code').oninput = () => {
+  const c = $('code'); c.value = c.value.replace(/\D/g, '').slice(0, 6);
+  $('error').textContent = ''; drawCode();
+  if (c.value.length === 6) verify();
+};
+$('code').onbeforeinput = (e) => { if (busy) e.preventDefault(); else if ($('six').classList.contains('wrong')) $('code').value = ''; }; // after a wrong code, typing starts over
+$('code').onpaste = (e) => { // a code is often copied with spaces around or in it
+  e.preventDefault(); if (busy) return;
+  $('code').value = e.clipboardData.getData('text'); $('code').oninput();
+};
 
 (async () => {
   try {
-    const ways = await (await fetch('/api/signin')).json();
-    $('passwordForm').hidden = !ways.password; $('send').hidden = $('have').hidden = !ways.knock;
-    if (ways.password) $('password').focus(); else $('send').className = 'main';
-    if (!ways.password && !ways.knock) say('error', 'No sign-in is set up yet. Run ./install.sh password on the machine Termy runs on.');
-  } catch { say('error', "Termy can't be reached."); }
+    ways = await (await fetch('/api/signin')).json(); step('start');
+    if (!ways.password && !ways.knock) { $('lead').textContent = ''; $('error').textContent = 'No sign-in is set up yet. Run ./install.sh password on the machine Termy runs on.'; }
+  } catch { $('error').textContent = "Termy can't be reached."; }
 })();
 // Signed in from another tab or app meanwhile: open by itself.
 const check = async () => { try { if (!busy && !document.hidden && (await fetch('/api/state')).ok) location.reload(); } catch { /* offline */ } };

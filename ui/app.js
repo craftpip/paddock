@@ -61,7 +61,7 @@ addEventListener('storage', (e) => { if (e.key === 'theme') drawTheme(); });
 $('settingsButton').onclick = () => { hideDrawer(); drawThemes(); $('settings').showModal(); };
 $('settingsClose').onclick = () => $('settings').close();
 $('signOut').onclick = async () => {
-  if (!await ask('Sign out in this browser? Your terminals keep running.', 'Sign out', 'Cancel')) return;
+  if (!await ask('Sign out?', 'Your terminals keep running.', 'Sign out', 'Cancel')) return;
   try { await api('POST', 'signout', {}); } catch { return; }
   location.reload();
 };
@@ -148,12 +148,12 @@ class Pane {
     });
   }
 
-  /** A click on a web address opens it here, in this browser: a program in the terminal may run on a device without one. */
+  /** A click on a web address opens it here, in this browser: a program in the terminal may run on a device without one. On a file name it shows the file. */
   openLinks() {
-    const open = (e, url) => { if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener'); };
+    const open = (e, url) => { if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener'); else if (/^file:\/\//i.test(url)) this.showFile([url]); };
     let over = false;
     const hover = () => { over = true; }; const leave = () => { over = false; };
-    this.term.options.linkHandler = { activate: open, hover, leave };
+    this.term.options.linkHandler = { activate: open, hover, leave, allowNonHttpProtocols: true }; // names with a link behind them
     this.term.registerLinkProvider({ provideLinks: (y, done) => {
       const b = this.term.buffer.active; const first = Math.max(0, y - 13); const rows = [];
       for (let r = first; r < Math.min(b.length, y + 12); r++) {
@@ -162,7 +162,7 @@ class Pane {
         rows.push({ cells, wrapped: line.isWrapped });
       }
       const at = (p) => ({ x: p.x + 1, y: p.y + first + 1 });
-      done(findLinks(rows).map((l) => ({ text: l.url, range: { start: at(l.start), end: at(l.end) }, activate: open, hover, leave }))
+      done(findLinks(rows).map((l) => ({ text: l.url || l.paths[0], range: { start: at(l.start), end: at(l.end) }, activate: l.url ? open : () => this.showFile(l.paths), hover, leave }))
         .filter((l) => l.range.start.y <= y && l.range.end.y >= y));
     } });
     // A program that asked for the mouse must not get this click too, and a tap must not move the focus, which would open the keyboard.
@@ -170,6 +170,23 @@ class Pane {
       this.onLink = over && !e.button;
       if (this.onLink && (this.term.modes.mouseTrackingMode !== 'none' || matchMedia('(pointer:coarse)').matches)) { e.stopPropagation(); e.preventDefault(); }
     });
+  }
+
+  async showFile(paths) {
+    const names = paths.flatMap((p) => {
+      if (!/^file:/i.test(p)) return [p];
+      p = p.replace(/^file:\/\/[^/]*/i, ''); try { p = decodeURIComponent(p); } catch { /* as it is */ }
+      return [p, p.replace(/#[^/]*$/, ''), p.replace(/(:\d+)+$/, '')];
+    });
+    const name = names[0].split('/').pop();
+    this.hint(`Opening ${name}…`);
+    try {
+      let r;
+      try { r = await fetch(`/api/tabs/${this.tab.id}/file?${new URLSearchParams([...new Set(names)].map((p) => ['path', p]))}`); } catch { throw new Error("Termy can't be reached."); }
+      if (!r.ok) throw new Error((await r.json()).error);
+      const file = await r.blob(); this.hint();
+      await viewFile(decodeURIComponent(r.headers.get('X-Path')), file, this.tab.device);
+    } catch (e) { this.hint(e.message, 5000); }
   }
 
   /** Pasted or dropped images and files go to the tab's device, and their path is typed in. Claude Code and Codex attach an image by its path. */
@@ -405,7 +422,7 @@ async function popOut(...list) {
   let left = list.filter((t, i) => !openWindow(t, i));
   while (left.length) {
     render();
-    if (!await ask(`The browser blocked ${left.length === 1 ? 'a window' : `${left.length} windows`}. To stop this, allow pop-ups for this page: the small icon at the end of the address bar.`, left.length === 1 ? 'Open it' : 'Open next')) break;
+    if (!await ask(`The browser blocked ${left.length === 1 ? 'a window' : `${left.length} windows`}`, `To stop this, allow pop-ups for this page: the small icon at the end of the address bar.`, left.length === 1 ? 'Open it' : 'Open next', 'Cancel')) break;
     left = left.filter((t) => state.tabs.some((x) => x.id === t.id) && !openWindow(t, list.indexOf(t)));
   }
   render();
@@ -860,8 +877,9 @@ async function load() {
   if (!same) render();
 }
 
-function ask(text, yes, no = 'Keep it') {
-  $('askNo').textContent = no;
+/** A question with two answers. Without `no` it only tells something. */
+function ask(title, text, yes, no) {
+  $('askTitle').textContent = title; $('askNo').textContent = no || ''; $('askNo').hidden = !no;
   $('askText').textContent = text; $('askYes').textContent = yes;
   $('ask').returnValue = ''; $('ask').showModal();
   return new Promise((done) => { $('ask').onclose = () => done($('ask').returnValue === 'yes'); });
@@ -875,9 +893,9 @@ async function closeTab(t) {
   try { await api('DELETE', `tabs/${t.id}`); }
   catch (e) {
     if (e.status === 409) {
-      if (!await ask(e.message, 'Close tab')) return going(false);
-      try { await api('DELETE', `tabs/${t.id}?force=1`); } catch (e2) { await ask(e2.message, 'OK'); }
-    } else if (e.status !== 404) { going(false); await ask(e.message, 'OK'); return; }
+      if (!await ask(`Close ${t.name}?`, e.message, 'Close tab', 'Keep open')) return going(false);
+      try { await api('DELETE', `tabs/${t.id}?force=1`); } catch (e2) { await ask(`${t.name} is still open`, e2.message, 'OK'); }
+    } else if (e.status !== 404) { going(false); await ask(`${t.name} is still open`, e.message, 'OK'); return; }
   }
   if (active === t.id) { layout = prune(layout, (id) => id !== t.id); const i = state.tabs.findIndex((x) => x.id === t.id); active = leaves(layout)[0] || (state.tabs[i - 1] || state.tabs[i + 1])?.id || ''; }
   await load();
@@ -907,11 +925,13 @@ function agentRow(place, a) {
 }
 
 function chips(box, list, on, pick, mark) {
+  const at = box.scrollLeft;
   reflow(box, () => box.replaceChildren(...list.map((x) => {
     const b = el('button', { ariaPressed: String(x.id === on), onclick: () => pick(x) }, mark(x), x.name);
     if (x.id) b.dataset.id = x.id;
     return b;
   })));
+  box.scrollLeft = at; // a redraw starts it at the front
 }
 
 const addChip = (text, label, onclick) => el('button', { className: 'new', textContent: text, ariaLabel: label, onclick });
@@ -943,8 +963,20 @@ async function drawMenu() {
   if (current() && before !== JSON.stringify(agents.get(deviceId))) list();
 }
 const redraw = () => { $('menuErr').textContent = ''; drawMenu(); };
+for (const box of [$('devices'), $('places')]) box.addEventListener('wheel', (e) => { // a mouse wheel scrolls the row too, until its end
+  const was = box.scrollLeft;
+  if (!e.deltaX && !e.ctrlKey) { box.scrollLeft += e.deltaY; if (box.scrollLeft !== was) e.preventDefault(); }
+}, { passive: false });
+/** The chosen one in view, and not under the + at the end. */
+function showChosen() {
+  for (const box of [$('devices'), $('places')]) {
+    const on = box.querySelector('[aria-pressed=true]'); if (!on) continue;
+    const room = box.clientWidth - box.querySelector('.new').offsetWidth;
+    box.scrollLeft = Math.max(Math.min(box.scrollLeft, on.offsetLeft - 3), on.offsetLeft + on.offsetWidth + 3 - room);
+  }
+}
 sortable($('places'), mover('projects', () => { render(); drawMenu(); }));
-function openMenu() { redraw(); if (!$('menu').open) $('menu').showModal(); }
+function openMenu() { redraw(); if (!$('menu').open) $('menu').showModal(); showChosen(); }
 
 /** A new session, or with `resume` the last one: its open tab, else the agent's last conversation in that folder. */
 async function openTab(place, a, resume = false) {
@@ -963,7 +995,7 @@ async function openAgent(place, a, btn, resume) {
   catch (e) { $('menuErr').textContent = e.message; btn.disabled = false; }
 }
 async function removeAgent(a) {
-  if (!await ask(`Remove ${a.name} from this list? Its open tabs stay open.`, 'Remove')) return;
+  if (!await ask(`Remove ${a.name} from this list?`, 'Its open tabs stay open.', 'Remove', 'Cancel')) return;
   try { await api('DELETE', `agents/${a.id}`); } catch (e) { $('menuErr').textContent = e.message; }
   drawMenu();
 }
@@ -1019,15 +1051,40 @@ $('devicer').querySelector('form').onsubmit = async (e) => {
   e.submitter.disabled = false;
 };
 async function removeDevice(d) {
-  if (!await ask(`Remove ${d.name} from Termy? Nothing on it is changed.`, 'Remove')) return;
+  if (!await ask(`Remove ${d.name} from Termy?`, 'Nothing on it is changed.', 'Remove', 'Cancel')) return;
   try { await api('DELETE', `devices/${d.id}`); await load(); redraw(); } catch (e) { $('menuErr').textContent = e.message; }
 }
 
+// ---------- a file named in a terminal
+let viewing = ''; // its address in this browser
+const size = (n) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`);
+async function viewFile(path, file, device) {
+  URL.revokeObjectURL(viewing); viewing = URL.createObjectURL(file);
+  const kind = file.type.split('/')[0]; const pdf = file.type === 'application/pdf'; const name = path.split('/').pop();
+  let show;
+  if (kind === 'image') {
+    show = el('img', { src: viewing, alt: name });
+    show.onclick = () => show.toggleAttribute('data-full'); // its real size, to scroll around in
+    show.onerror = () => show.replaceWith(el('p', { textContent: "This picture can't be shown here. You can download it." }));
+  } else if (kind === 'video' || kind === 'audio') show = el(kind, { src: viewing, controls: true, autoplay: kind === 'video', muted: kind === 'video', playsInline: true });
+  else if (kind === 'text') {
+    const text = await file.slice(0, 1e6).text();
+    show = el('pre', { tabIndex: 0, textContent: text || 'This file is empty.' });
+    if (file.size > 1e6) show.append('\n\nThis is the first 1 MB. Download the file for the rest.');
+  } else show = el('p', { textContent: pdf ? 'Open the PDF in its own window to read it.' : "This kind of file can't be shown here. You can download it." });
+  $('viewName').textContent = name; $('viewWhere').textContent = `${deviceName(device)} · ${path.slice(0, -name.length - 1) || '/'} · ${size(file.size)}`;
+  $('viewBody').replaceChildren(show); $('viewOpen').hidden = !pdf; $('viewOpen').href = $('viewSave').href = viewing; $('viewSave').download = name;
+  if (!$('viewer').open) $('viewer').showModal();
+  $('viewBody').scrollTop = 0; $('viewClose').focus({ preventScroll: true });
+}
+$('viewClose').onclick = () => $('viewer').close();
+$('viewer').addEventListener('close', () => { $('viewBody').replaceChildren(); URL.revokeObjectURL(viewing); viewing = ''; });
+
 // On a phone the dialogs are sheets: tap outside to close, or drag one down from anywhere. What is scrolled inside goes back to its top first.
-for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('ask')]) {
-  const head = d.querySelector('h2'); // the question has none
+for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('viewer'), $('ask')]) {
+  const head = d.querySelector('h2');
   let g = null; // the drag: where it started, and how far down it is
-  d.addEventListener('click', (e) => { if (e.target === d && (d === $('menu') || d === $('switcher') || d === $('settings') || d === $('installer'))) d.close(); });
+  d.addEventListener('click', (e) => { if (e.target === d && (d === $('menu') || d === $('switcher') || d === $('settings') || d === $('installer') || d === $('viewer'))) d.close(); });
   const start = (x, y) => { g = { x, y, down: 0, on: false, trail: [[performance.now(), 0]] }; };
   const move = (y) => {
     const down = g.down = Math.max(0, y - g.y);
@@ -1056,14 +1113,13 @@ for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher')
     const { clientX: x, clientY: y } = e.touches[0];
     if (!g.on) {
       if (Math.hypot(x - g.x, y - g.y) < 4) return;
-      if (y - g.y <= Math.abs(x - g.x) || !e.cancelable || (!head?.contains(e.target) && scrolled(e.target))) { g = null; return; }
+      if (y - g.y <= Math.abs(x - g.x) || !e.cancelable || (!head.contains(e.target) && scrolled(e.target))) { g = null; return; }
       g.on = true;
     }
     e.preventDefault(); move(y);
   }, { passive: false });
   d.addEventListener('touchend', () => { if (g) end(true); }); d.addEventListener('touchcancel', () => { if (g) end(false); });
   // In a narrow window on a computer: the title, with the mouse.
-  if (!head) continue;
   head.onpointerdown = (e) => { if (narrow.matches && e.pointerType === 'mouse') { start(e.clientX, e.clientY); g.on = true; head.setPointerCapture(e.pointerId); } };
   head.onpointermove = (e) => { if (g?.on && e.pointerType === 'mouse') move(e.clientY); };
   head.onpointerup = head.onpointercancel = (e) => { if (g?.on && e.pointerType === 'mouse') end(e.type === 'pointerup'); };
@@ -1188,7 +1244,7 @@ $('editor').querySelector('form').onsubmit = async (e) => {
   b.disabled = false;
 };
 $('remove').onclick = async () => {
-  if (!await ask(`Delete the project ${editing.name}? Its open tabs stay open.`, 'Delete')) return;
+  if (!await ask(`Delete the project ${editing.name}?`, 'Its open tabs stay open.', 'Delete', 'Cancel')) return;
   try { await api('DELETE', `projects/${editing.id}`); await load(); back(); }
   catch (e) { $('editorErr').textContent = e.message; }
 };
@@ -1198,7 +1254,7 @@ $('editPlace').onclick = () => edit(state.projects.find((p) => p.id === placeId)
 $('removeDevice').onclick = () => removeDevice(state.devices.find((d) => d.id === homeDevice));
 $('newSide').onclick = () => edit(null, true);
 $('add').onclick = openMenu;
-for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer')]) d.addEventListener('close', () => { if (!document.querySelector('dialog[open]') && !touch) panes.get(active)?.term.focus(); });
+for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('viewer')]) d.addEventListener('close', () => { if (!document.querySelector('dialog[open]') && !touch) panes.get(active)?.term.focus(); });
 
 // ---------- the keys a phone keyboard doesn't have, right above it
 const CURSOR = { Up: 'A', Down: 'B', Right: 'C', Left: 'D', End: 'F', Home: 'H' };

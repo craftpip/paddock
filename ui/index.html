@@ -12,8 +12,8 @@
 <link rel="stylesheet" href="/xterm.css">
 <style>
 :root{ /* the colours themselves come from themes.js */
-  --bh:36px;
-  --on:color-mix(in srgb,var(--accent) 20%,var(--side));--onLine:color-mix(in srgb,var(--accent) 42%,var(--side));--held:color-mix(in srgb,var(--accent) 34%,var(--side));
+  --bh:37px; /* 36 and the line: an even height, so what is in it is centred on whole pixels */
+  --on:color-mix(in srgb,var(--accent) 20%,var(--side));--open:color-mix(in srgb,var(--text) 90%,var(--bg));--onLine:color-mix(in srgb,var(--accent) 42%,var(--side));--held:color-mix(in srgb,var(--accent) 34%,var(--side));
   --press:color-mix(in srgb,var(--text) 14%,transparent)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:13px/1.45 system-ui,sans-serif}
@@ -71,13 +71,19 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 #tabs::-webkit-scrollbar{display:none}
 .tab{position:relative;display:flex;flex:none;align-items:center;max-width:220px;height:calc(100% - 8px);border-radius:8px;overflow:hidden;background:color-mix(in srgb,var(--text) 5%,transparent);color:var(--muted)}
 @media (hover:hover){.tab:hover{color:var(--soft)}}
-.tab[data-on]{background:var(--on);color:var(--text)}
+/* The open tab has the page's colours the other way round, so no other tab looks like it, lit or not. */
+.tab[data-on]{--plain:var(--bg);--press:color-mix(in srgb,var(--bg) 18%,transparent);background:var(--open);color:var(--bg)}
+.tab[data-on] .pick{font-weight:600}
+.tab[data-on] .x,.tab[data-on] .glyph::before{color:var(--bg)}
+.tab[data-on] .glyph.tint{color:color-mix(in srgb,#000 calc(32% - var(--tint)),var(--c))}
+/* Pressed: the whole tab, with its close button, as one piece. */
+.tab:has(.pick:active)::after{content:"";position:absolute;inset:0;background:var(--press);pointer-events:none}
 .tab[data-shown]:not([data-on]){background:color-mix(in srgb,var(--text) 11%,transparent);color:var(--soft)}
 /* Working: the tab is lit from behind in its agent's colour. The light is painted once; only translate moves it, for weak phone GPUs. */
 .work{display:none;position:absolute;inset:0;border-radius:8px;overflow:hidden;pointer-events:none;background:color-mix(in srgb,var(--glow) 9%,transparent)}
 [data-work]>.work{display:block;animation:lit 1.4s ease-in-out var(--lit,0s) both}
 @keyframes lit{from{opacity:0}}
-.tab[data-work]{color:var(--text)}
+.tab[data-work]:not([data-on]){color:var(--text)}
 .project[data-work] .open span{color:var(--soft)}
 :is(#tabList,.lift) .project,:is(#tabList,.lift) .project>:not(.work){position:relative}
 :is(#tabList,.lift) .project{margin-bottom:4px;border-radius:8px}
@@ -86,6 +92,7 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 .work::after{inset:-40% 10%;animation:glow2 var(--pace2) ease-in-out var(--since) infinite alternate}
 @keyframes glow{from{translate:-38% 12%}to{translate:38% -6%}}
 @keyframes glow2{from{translate:45% 30%}to{translate:-45% -10%}}
+.tab .glyph svg{width:16px;height:16px}
 .tab .pick{display:flex;align-items:center;gap:8px;min-width:0;height:100%;padding:0 4px 0 12px}
 /* Centred on its capital letters, whatever font the device has. The padding keeps room for p and g. */
 .tab .pick .name{padding:6px 0;text-box:trim-both cap alphabetic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -93,11 +100,12 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 .glyph[data-device]{position:relative;margin-right:7px}
 .glyph[data-device] svg{clip-path:polygon(0 0,100% 0,100% 44%,62% 44%,62% 100%,0 100%)}
 .glyph[data-device]::before{content:attr(data-device);position:absolute;left:9px;top:7px;padding:0 1px 0 2px;color:var(--text);font-size:9px;font-weight:700;line-height:10px}
-.tab .x{display:grid;flex:none;place-items:center;width:22px;height:22px;margin-right:7px;opacity:0}
+.tab .x{display:grid;flex:none;place-items:center;width:20px;height:20px;margin:0 4px 0 2px;opacity:0}
+.tab .x::after{content:"";position:absolute;inset:-4px -4px -4px -2px} /* easier to hit: the whole end of the tab */
 .tab[data-on] .x,.tab:hover .x,.x:focus-visible{opacity:1}
 @media (hover:hover){.x:hover{background:var(--press);color:var(--text)}}
 .x:active{background:var(--press);color:var(--text)}
-.x svg{width:12px;height:12px}
+.x svg{width:12px;height:12px;stroke-linecap:round}
 .glyph{display:grid;flex:none;place-items:center;width:15px;color:var(--muted)}
 .glyph.tint{color:color-mix(in srgb,#000 var(--tint),var(--c))}
 .glyph svg{width:15px;height:15px}
@@ -110,7 +118,7 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 /* Split view: a line of text above each terminal, and lines to drag between them. */
 .pane .head{display:none}
 .split .pane .head{position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:7px;height:26px;padding-left:11px;background:var(--side);border-bottom:1px solid var(--line);color:var(--muted);font-size:12px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
-.split .pane[data-active] .head{background:var(--on);color:var(--text)}
+.split .pane[data-active] .head{background:color-mix(in srgb,var(--accent) 36%,var(--side));color:var(--text);font-weight:600}
 .pane .head .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pane .head button{margin-left:auto;display:grid;flex:none;place-items:center;width:30px;height:100%;color:var(--muted)}
 .pane .head button svg{width:11px;height:11px}
@@ -164,7 +172,38 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 #status .lost+.size{margin-left:0}
 
 .row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
-.btn{min-height:34px;padding:0 14px;border:1px solid var(--line);border-radius:5px;background:var(--raise)}
+#viewer{width:fit-content;min-width:min(460px,calc(100vw - 24px));max-width:min(1100px,calc(100vw - 48px))}
+#viewer h2{margin-bottom:2px;overflow-wrap:anywhere}
+#viewWhere{margin:0 0 12px;color:var(--soft);font-size:13px;overflow-wrap:anywhere}
+#viewBody{max-height:calc(100dvh - 190px);overflow:auto;overscroll-behavior:contain;border-radius:8px;background:var(--bg)}
+#viewBody img{display:block;max-width:100%;max-height:calc(100dvh - 190px);margin:auto;cursor:zoom-in}
+#viewBody img[data-full]{max-width:none;max-height:none;cursor:zoom-out}
+#viewBody video{display:block;max-width:100%;max-height:calc(100dvh - 190px);margin:auto}#viewBody audio{display:block;width:100%}
+#viewBody pre{margin:0;padding:12px;font:13px/1.5 ui-monospace,"Cascadia Code","DejaVu Sans Mono",Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+#viewBody p{margin:0;padding:20px 12px;color:var(--soft)}
+a.btn[hidden]{display:none}
+a.btn:not([hidden]){display:inline-flex;align-items:center;justify-content:center;color:var(--text);text-decoration:none}
+/* New tab: the icons, the buttons and the headings share one left and one right edge; a row's light reaches 8px past them. */
+#menu{width:min(520px,calc(100vw - 24px))}
+#menu h3{margin:22px 0 10px}#menu h2+h3{margin-top:0}
+/* One line each: the row scrolls sideways, and its + stays in view at the end. */
+#menu .chips{position:relative;flex-wrap:nowrap;gap:8px;margin:-3px;padding:3px;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none}
+#menu .chips button{flex:none;white-space:nowrap}
+#menu .chips .new{position:sticky;right:-3px;z-index:1;margin-left:-8px;padding:0 15px 0 20px;background:var(--bar);border:0;border-radius:0}
+#menu .chips .new::before{content:"";position:absolute;inset:0 3px 0 8px;border:1px dashed var(--line);border-radius:20px}
+#menu .chips .new:active::before{background:var(--press)}
+#menu .info{margin:10px 0 0}
+#projects{margin:0 -8px}
+#projects .project{align-items:center;min-height:50px;padding-right:8px;border-radius:8px}
+#projects .newrow{min-height:50px}
+#projects .open{display:flex;align-items:baseline;gap:10px;white-space:nowrap}
+#projects .open span{flex:1;min-width:0}
+#projects .glyph,#projects .plus{width:36px;padding-left:0}
+#ask{width:min(380px,calc(100vw - 24px));overflow-wrap:anywhere}
+#ask h2{margin-bottom:4px}
+#askText{margin:0;color:var(--soft);font-size:14px;text-wrap:pretty}
+#ask .btn{min-width:100px}
+.btn{min-height:34px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--raise)}
 @media (hover:hover){.btn:hover{border-color:var(--muted)}}
 .btn.main{background:var(--accent);border-color:var(--accent);color:var(--ink);font-weight:600}
 .btn:disabled{opacity:.55;cursor:default}
@@ -181,30 +220,32 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 #keys svg{width:22px;height:22px;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #keys button:active{background:var(--held)}
 #keys button[aria-pressed=true]{background:var(--accent);color:var(--ink)}
-@media (pointer:coarse){.pane .xterm{padding:4px}#app{--status:20px}#status .size,#status .font{display:none}#pop,#popAll{display:none}#keys{display:grid}.nokeys #keys{display:none}.tab .x{opacity:1;width:32px;height:36px;margin-right:2px}.item{height:40px}.item .act,.item:hover .act,.item:focus-within .act{display:none}.item .cont,.item:hover .cont,.item:focus-within .cont{display:grid;width:auto;padding:0 10px}.item:hover .live,.item:focus-within .live,.item .live{display:flex;padding-right:14px}}
+@media (pointer:coarse){.pane .xterm{padding:4px}#app{--status:20px}#status .size,#status .font{display:none}#pop,#popAll{display:none}#keys{display:grid}.nokeys #keys{display:none}.tab .x{opacity:1;width:24px;height:24px;margin-right:3px}.tab .x::after{inset:-4px -3px -4px -6px}.item{height:40px}.item .act,.item:hover .act,.item:focus-within .act{display:none}.item .cont,.item:hover .cont,.item:focus-within .cont{display:grid;width:auto;padding:0 10px}.item:hover .live,.item:focus-within .live,.item .live{display:flex;padding-right:14px}}
 @media (max-width:700px){
-  #menu,#editor,#adder,#devicer,#switcher,#settings{width:100%;max-width:none;max-height:85dvh;margin:auto 0 0;border-width:1px 0 0;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom)}
-  #menu[open],#editor[open],#adder[open],#devicer[open],#switcher[open],#settings[open]{animation:sheet .2s ease-out}
-  #menu h2,#editor h2,#adder h2,#devicer h2,#switcher h2,#settings h2{position:sticky;top:0;z-index:2;background:var(--bar);margin:-16px -16px 4px;padding:26px 16px 10px;touch-action:none}
-  #menu h2::before,#editor h2::before,#adder h2::before,#devicer h2::before,#switcher h2::before,#settings h2::before{content:"";position:absolute;top:9px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--muted)}
+  #menu,#editor,#adder,#devicer,#switcher,#settings,#ask,#viewer{width:100%;max-width:none;max-height:85dvh;margin:auto 0 0;border-width:1px 0 0;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  #menu[open],#editor[open],#adder[open],#devicer[open],#switcher[open],#settings[open],#ask[open],#viewer[open]{animation:sheet .2s ease-out}
+  #menu h2,#editor h2,#adder h2,#devicer h2,#switcher h2,#settings h2,#ask h2,#viewer h2{position:sticky;top:0;z-index:2;background:var(--bar);margin:-16px -16px 4px;padding:26px 16px 10px;touch-action:none}
+  #menu h2::before,#editor h2::before,#adder h2::before,#devicer h2::before,#switcher h2::before,#settings h2::before,#ask h2::before,#viewer h2::before{content:"";position:absolute;top:9px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--muted)}
+  #viewer{min-width:0;max-height:92dvh}#viewer h2{margin-bottom:0}#viewBody,#viewBody img,#viewBody video{max-height:calc(92dvh - 200px)}
   #folders button{min-height:44px}
-  .project{min-height:56px}.seg button{height:42px}.chips button{height:40px;padding:0 16px;border-radius:20px}
-  #menu .foot .btn,#editor .foot .btn,#adder .foot .btn,#devicer .foot .btn,#switcher .foot .btn,#settings .foot .btn{flex:1;margin:0;padding:0 8px;min-height:46px}
+  .project,#projects .project,#projects .newrow{min-height:56px}#projects .btn{min-height:40px}#menu .chips button{height:40px}.seg button{height:42px}.chips button{height:40px;padding:0 16px;border-radius:20px}
+  #menu .foot .btn,#editor .foot .btn,#adder .foot .btn,#devicer .foot .btn,#switcher .foot .btn,#settings .foot .btn,#ask .foot .btn,#viewer .foot .btn{flex:1;margin:0;padding:0 8px;min-height:46px}
   /* One slim bar below the terminal holds everything, so the terminal starts at the very top.
      Tabs are icons that overlap like a stack of cards: each covers the end of the one before it, and the open one lies on top with its name. */
-  :root{--bh:38px}
+  :root{--bh:39px}
   #app:not(.pop),#app.noside:not(.pop){grid:"panes" minmax(0,1fr) "bar" var(--bh) "keys" auto / minmax(0,1fr)}
   #app.nokeys:not(.pop){padding-bottom:env(safe-area-inset-bottom);background:var(--side)}
   #app:not(.pop) #status{display:none}
   #bar{border-top:1px solid var(--line);border-bottom:0}
   #tabs{flex:1;gap:0}
-  .tab{min-width:47px;max-width:none;outline:2px solid var(--side);background:color-mix(in srgb,var(--text) 9%,var(--side))}
+  .tab:not([data-on]){background:color-mix(in srgb,var(--text) 9%,var(--side))}
+  .tab{min-width:47px;max-width:none;outline:2px solid var(--side)}
   .tab[data-on]{z-index:1;max-width:140px}
   .tab[data-on]+.tab{padding-left:8px}
   .tab:not([data-on]) .pick{justify-content:flex-start;padding-right:14px}
   .tab .pick{justify-content:center;min-width:36px;padding:0 8px;font-size:13px}
   .tab .glyph{display:flex;align-items:center;gap:3px;width:auto}
-  .tab .glyph svg{flex:none;width:17px;height:17px}
+  .tab .glyph svg{flex:none;width:18px;height:18px}
   /* A tab that isn't open: the project's letters beside the icon, the device's below them. The next tab never covers these. */
   .tab:not([data-on]) .glyph[data-n]::after{content:attr(data-n);min-width:14px;margin-bottom:10px;color:var(--text);font-size:11.5px;font-weight:700;line-height:13px}
   .tab:not([data-on]) .glyph[data-n] svg{clip-path:none}
@@ -213,7 +254,6 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
   .tab:not([data-on]) .glyph[data-n]{gap:3px;margin-right:0}
   .tab:not([data-on]) .glyph[data-n]::before{left:18px;top:13px;color:var(--soft);font-size:9px;line-height:10px}
   .tab[data-on] .pick{gap:7px;padding:0 0 0 9px;font-weight:600}
-  .tab[data-on] .x{width:28px;height:30px;margin:0;color:var(--soft)}
   #bar .icon{width:38px;height:30px;margin:0 1px;color:var(--soft)}
   #bar .icon svg{width:17px;height:17px}
   #all{padding:0 5px}
@@ -266,6 +306,7 @@ h2{margin:0 0 12px;font-size:16px}
 .newrow{display:flex;align-items:center;width:100%;min-height:44px;color:var(--soft)}
 @media (hover:hover){.newrow:hover{background:var(--raise)}}
 .newrow .plus{width:36px;padding-left:4px;margin-right:8px;font-size:18px;text-align:center}
+#menu .foot{margin-top:16px!important}
 #menu .foot,#switcher .foot,#settings .foot{position:sticky;bottom:0;margin:8px -16px -16px;padding:12px 16px;background:var(--bar);border-top:1px solid var(--line)}
 dialog{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 #containers p{margin:4px 0;color:var(--muted)}
@@ -289,9 +330,9 @@ input,select{display:block;width:100%;height:40px;margin-top:4px;padding:0 10px;
 .foot .left{margin-right:auto}
 /* Everything that can be pointed at, pressed or selected has the same rounded corners, a little in from the edges. */
 .icon,#all,.open,.newrow,.item,.item .act,.sideButton,#folders button,#keys button,.edit,.tab .pick,.tab .x,.pane .head button,.project .x{border-radius:8px}
-.tab .x,.item .act{border-radius:6px}
+.tab .x,.item .act{border-radius:5px}
 .icon,#all,.open,.newrow,.item,.project .in,.sideButton,#folders button,#keys button,.edit{transition:background-color .25s}
-.icon:active,#all:active,.tab .pick:active,.tab .x:active,.btn:active,.card:active,.chips button:active,.open:active,.newrow:active,.item:active,.sideButton:active,#folders button:active,.edit:active{background-color:var(--press);transition-duration:.06s}
+.icon:active,#all:active,.tab .x:active,.btn:active,.card:active,.chips button:active,.open:active,.newrow:active,.item:active,.sideButton:active,#folders button:active,.edit:active{background-color:var(--press);transition-duration:.06s}
 /* Things you pick up (springs.js) float above the rest. */
 #bar,#bar .icon,#all{touch-action:none} /* a swipe that starts on these must not become the browser's Back */
 #tabs,#tabs *{touch-action:pan-x pan-y} #tabs{overscroll-behavior:contain} /* a swipe scrolls the tabs; holding one picks it up */
@@ -374,7 +415,12 @@ dialog[open]{animation:pop .12s ease-out}
     <div class="row foot"><button type="button" class="btn left" id="devicerBack">Back</button><button class="btn main">Add</button></div>
   </form>
 </div></dialog>
-<dialog id="ask"><div><p id="askText" style="margin:0"></p><div class="row foot"><button class="btn" id="askNo">Keep it</button><button class="btn main" id="askYes">Close tab</button></div></div></dialog>
+<dialog id="viewer" aria-labelledby="viewName"><div>
+  <h2 id="viewName"></h2><p id="viewWhere"></p>
+  <div id="viewBody"></div>
+  <div class="row foot"><a class="btn" id="viewSave">Download</a><a class="btn" id="viewOpen" target="_blank" rel="noopener">Open</a><button class="btn main" id="viewClose">Close</button></div>
+</div></dialog>
+<dialog id="ask" aria-labelledby="askTitle"><div><h2 id="askTitle"></h2><p id="askText"></p><div class="row foot"><button class="btn" id="askNo">Keep it</button><button class="btn main" id="askYes">Close tab</button></div></div></dialog>
 <script src="/xterm.js"></script><script src="/fit.js"></script><script src="/icons.js"></script><script src="/springs.js"></script><script src="/links.js"></script><script src="/app.js"></script>
 </body>
 </html>

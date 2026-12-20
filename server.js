@@ -325,7 +325,7 @@ async function api(method, parts, query, body) {
       if (d && !query.has('force')) {
         const f = await dev.foreground(d, `t-${id}`, DATA);
         if (f.offline) throw new Fail(409, `${d.name} can't be reached, so anything running in this tab stays running there. Remove the tab anyway?`);
-        if (f.name) throw new Fail(409, `${d.container ? tab.command.split(/\s+/)[0] || 'A shell' : f.name} is still running in ${tab.name}. Close the tab and stop it?`);
+        if (f.name) throw new Fail(409, `${d.container ? tab.command.split(/\s+/)[0] || 'A shell' : f.name} is still running in ${tab.name}. Closing the tab stops it.`);
       }
       if (d?.container) dev.killInContainer(d, { container: d.container, user: tab.user }, `t-${id}`, DATA); // takes a few seconds; no need to wait
       if (d) await dev.kill(d, `t-${id}`, DATA);
@@ -358,7 +358,7 @@ const FILES = {
 const VERSION = require('crypto').createHash('sha256').update(Object.values(FILES).map(([f]) => fs.readFileSync(f, 'utf8')).join('')).digest('hex').slice(0, 12);
 const HEADERS = {
   'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-cache',
-  'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data:; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'",
 };
 
 const MAX_FILE = 32 * 1024 * 1024;
@@ -387,6 +387,28 @@ async function addFile(id, name, req) {
   if (r.offline) throw explain(r, d);
   if (r.code !== 0 || !r.path) throw new Fail(502, `Couldn't save the file on ${d.name}.`);
   return { path: r.path };
+}
+
+const TYPES = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp', ico: 'image/x-icon', svg: 'image/svg+xml',
+  mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac', pdf: 'application/pdf',
+};
+/** A file named in a tab's terminal. Never sent as a page or a script: it must not run here, where it could use every terminal. */
+async function showFile(id, names) {
+  const tab = find(state.tabs, id);
+  const d = device(tab.device);
+  if (!d) throw new Fail(400, 'That device is no longer configured.');
+  names = names.slice(0, 8);
+  if (!names.length || names.some((n) => !n || n.length > 4096 || /[\x00-\x1f\x7f]/.test(n))) throw new Fail(400, 'That is not a file name.');
+  const r = await dev.getFile(d, `t-${id}`, { names, dir: tab.path, user: tab.user, max: MAX_FILE }, DATA);
+  const name = names[0].split('/').pop() || names[0];
+  if (r.offline) throw explain(r, d);
+  if (r.code === 50) throw new Fail(400, `${name} is a folder.`);
+  if (r.code === 51) throw new Fail(403, `${name} can't be read by the user Termy signs in as.`);
+  if (r.code !== 0 || !r.path) throw new Fail(404, `${name} isn't on ${d.name}.`);
+  if (r.size > MAX_FILE) throw new Fail(413, `${name} is larger than 32 MB.`);
+  const type = TYPES[/\.(\w+)$/.exec(r.path)?.[1].toLowerCase()] || (r.data.subarray(0, 8000).includes(0) ? 'application/octet-stream' : 'text/plain; charset=utf-8');
+  return [r.data, type, { 'X-Path': encodeURIComponent(r.path), 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; sandbox; frame-ancestors 'none'", 'Cross-Origin-Resource-Policy': 'same-origin' }];
 }
 
 function readBody(req) {
@@ -420,6 +442,7 @@ async function answer(req, res) {
     const known = await auth.signedIn(req);
     if (known !== true) {
       if (url.pathname === '/') return send(401, fs.readFileSync(path.join(__dirname, 'ui/signin.html')), 'text/html; charset=utf-8');
+      if (url.pathname === '/themes.js') return send(200, fs.readFileSync(FILES['/themes.js'][0]), FILES['/themes.js'][1]);
       if (url.pathname === '/signin.js') return send(200, fs.readFileSync(path.join(__dirname, 'ui/signin.js')), 'text/javascript');
       return known === null ? send(503, { error: "Knock can't be reached to check your sign-in." }) : send(401, { error: 'Sign in first.' });
     }
@@ -427,6 +450,7 @@ async function answer(req, res) {
       if (req.method !== 'GET' && !auth.sameOrigin(req)) return send(403, { error: 'Cross-site request refused.' });
       const parts = url.pathname.slice(5).split('/');
       if (req.method === 'POST' && parts[0] === 'tabs' && parts[2] === 'files') return send(200, await addFile(parts[1], url.searchParams.get('name') || '', req));
+      if (req.method === 'GET' && parts[0] === 'tabs' && parts[2] === 'file') return send(200, ...await showFile(parts[1], url.searchParams.getAll('path')));
       const body = req.method === 'GET' ? {} : await readBody(req);
       if (req.method === 'POST' && url.pathname === '/api/signout') { await auth.signOut(req); return send(200, { ok: true }); }
       return send(200, await api(req.method, parts, url.searchParams, body));

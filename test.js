@@ -6,7 +6,8 @@ const fs = require('fs'); const os = require('os'); const path = require('path')
 const WebSocket = require('ws'); const https = require('https');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'termy-test-'));
-const PORT = 18310; const SPORT = 18311; const base = `http://127.0.0.1:${PORT}`;
+const PORT = 18310 + (process.pid % 1000) * 10; const SPORT = PORT + 1; // its own, so that two runs at once don't talk to each other's server
+const base = `http://127.0.0.1:${PORT}`;
 const H = { Cookie: '', Origin: base, 'Content-Type': 'application/json' };
 let srv; let v;
 const hasImage = (() => { try { execFileSync('docker', ['image', 'inspect', 'busybox'], { stdio: 'ignore' }); return true; } catch { return false; } })();
@@ -20,9 +21,11 @@ function open(id, headers = { Cookie: H.Cookie, Origin: base }) {
   ws.on('close', (code) => { c.code = code; }); ws.on('error', (e) => { c.err = e.message; });
   return c;
 }
+/** Stop the server and wait until it is gone: until then its port is taken. */
+const stop = () => new Promise((r) => { if (srv.exitCode !== null || srv.signalCode) return r(); srv.once('exit', r); srv.kill(); });
 function boot() {
   srv = spawn(process.execPath, ['server.js'], { cwd: __dirname, stdio: 'inherit', env: { ...process.env, TERMY_DATA: dir, TERMY_PORT: PORT, TERMY_HTTPS_PORT: SPORT, TERMY_HOST: '127.0.0.1' } });
-  return until(async () => { try { return (await fetch(base + '/health')).ok; } catch { return false; } }, 'server start');
+  return until(async () => { assert.equal(srv.exitCode, null, 'the server stopped'); try { return (await fetch(base + '/health')).ok; } catch { return false; } }, 'server start');
 }
 const PASSWORD = 'correct horse battery';
 const signIn = (password, headers = {}) => fetch(`${base}/api/signin/password`, { method: 'POST', headers: { Origin: base, ...headers }, body: JSON.stringify({ password }) });
@@ -36,7 +39,7 @@ before(async () => {
   H.Cookie = (await signIn(PASSWORD)).headers.get('set-cookie').split(';')[0];
   v = /data-v="(\w+)"/.exec(await (await fetch(base, { headers: H })).text())[1];
 });
-after(() => { srv.kill(); fs.rmSync(dir, { recursive: true, force: true }); });
+after(async () => { await stop(); fs.rmSync(dir, { recursive: true, force: true }); });
 
 test('web addresses are found whole, also over several lines', () => {
   const { findLinks } = require('./ui/links.js');
@@ -51,6 +54,20 @@ test('web addresses are found whole, also over several lines', () => {
   assert.deepEqual(find(30, 'https://example.com/abcdefghi', 'https://example.com/second'), ['https://example.com/abcdefghi', 'https://example.com/second']);
   assert.deepEqual(find(80, 'https://example.com/short', 'path/that/is/not/part'), ['https://example.com/short']);
   assert.deepEqual(find(80, '(see https://a.test/b_(c)), http://b.test.'), ['https://a.test/b_(c)', 'http://b.test']);
+});
+
+test('file names are found, and ordinary words are not', () => {
+  const { findLinks } = require('./ui/links.js');
+  const find = (width, ...text) => findLinks(text.map((t) => ({ cells: [...t.padEnd(width)], wrapped: false }))).map((l) => l.url || l.paths[0]);
+  assert.deepEqual(find(90, '/home/me/shop/plans/244-every-page/hero/before-after.png'), ['/home/me/shop/plans/244-every-page/hero/before-after.png']);
+  assert.deepEqual(find(90, '- Plan: plans/236-core.md; on test, then run clip.sh and the last line of videos/AGENTS.md.'), ['plans/236-core.md', 'clip.sh', 'videos/AGENTS.md']);
+  assert.deepEqual(find(90, 'Update(src/cart.js) at ./a/b.ts:12:3, "~/notes/x.txt" `file:///tmp/a%20b.png`'), ['src/cart.js', './a/b.ts', '~/notes/x.txt', 'file:///tmp/a%20b.png']);
+  assert.deepEqual(find(90, 'Use /login and/or 12/20, e.g. v2.1.353, 1/2. Then see https://a.test/b.png or me@a.test'), ['https://a.test/b.png']);
+  const long = '/home/me/shop/plans/244-every-page-passes/hero/before-after.png';
+  assert.deepEqual(find(34, `  ${long.slice(0, 32)}`, `  ${long.slice(32)}`), [long]); // over two lines
+  assert.deepEqual(find(20, '  plans/first-one.md', '  plans/other-one.md'), ['plans/first-one.md', 'plans/other-one.md']);
+  assert.deepEqual(find(20, ' see plans/first1.md', ' then press it'), ['plans/first1.mdthen']); // can't be told apart; the shorter one is asked for too
+  assert.deepEqual(findLinks([' see plans/first1.md', ' then press it'].map((t) => ({ cells: [...t.padEnd(20)] })))[0].paths, ['plans/first1.mdthen', 'plans/first1.md']);
 });
 
 test('refuses strangers, proxies and other sites', async () => {
@@ -174,7 +191,7 @@ test('a tab runs its command in its folder and outlives the browser and the serv
   await until(() => b.ready, 'second screen'); await sleep(500);
   assert.equal(a.code, 0);
 
-  srv.kill(); await until(() => b.code, 'drop'); await boot();
+  await stop(); await until(() => b.code, 'drop'); await boot();
   a = open(t.id);
   await until(() => a.ready && a.out.includes(`got 'it' ${folder}`) && /\b42\r\n/.test(a.out), 'history after restart');
   a.ws.send('\x03'); await sleep(500); a.ws.send('echo back-$((40+2))\r');
@@ -242,6 +259,27 @@ test('a pasted file is saved on the device and its path returned', async () => {
   assert.equal((await put('x.png', '')).status, 400);
   assert.equal((await put('x.png', Buffer.alloc(33 * 1024 * 1024))).status, 413);
   await call('DELETE', `/api/tabs/${t.id}?force=1`);
+});
+
+test('a file named in the terminal can be looked at, and never runs as a page', async () => {
+  const repo = path.join(dir, 'repo'); fs.mkdirSync(path.join(repo, 'deep/in'), { recursive: true }); execFileSync('git', ['init', '-q', repo]);
+  const data = crypto.randomBytes(200000); const odd = "it's $(x) é.png";
+  fs.writeFileSync(path.join(repo, 'deep', odd), data); fs.writeFileSync(path.join(repo, 'deep/in/only.html'), '<script>1</script>'); fs.writeFileSync(path.join(repo, 'a.js'), 'x'); fs.writeFileSync(path.join(repo, 'deep/a.svg'), '<svg/>');
+  fs.writeFileSync(path.join(repo, 'big.txt'), ''); fs.truncateSync(path.join(repo, 'big.txt'), 33 * 1024 * 1024);
+  const p = await call('POST', '/api/projects', { name: 'repo', device: 'here', path: repo });
+  const t = await call('POST', '/api/tabs', { place: p.id, agent: 'shell' });
+  const get = (names, h = H) => fetch(`${base}/api/tabs/${t.id}/file?${new URLSearchParams(names.map((n) => ['path', n]))}`, { headers: h });
+  let r = await get([`deep/${odd}`]);
+  assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png'); assert.equal(decodeURIComponent(r.headers.get('x-path')), path.join(repo, 'deep', odd));
+  assert.ok(Buffer.from(await r.arrayBuffer()).equals(data));
+  r = await get(['onlyX.html', 'only.html']); // the second way to read it, found somewhere in the repository
+  assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /^text\/plain/); assert.match(r.headers.get('content-security-policy'), /default-src 'none'; sandbox/); assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.match((await get([path.join(repo, 'a.js')])).headers.get('content-type'), /^text\/plain/);
+  assert.match((await get(['a.svg'])).headers.get('content-security-policy'), /sandbox/);
+  for (const [names, want] of [[['nope.png'], 404], [['deep'], 400], [['big.txt'], 413], [['a\nb'], 400], [[], 400], [["'; touch /tmp/termy-no; '"], 404], [['/dev/zero'], 404]]) assert.equal((await get(names)).status, want, String(names));
+  assert.ok(!fs.existsSync('/tmp/termy-no'));
+  assert.equal((await get(['a.js'], {})).status, 401);
+  await call('DELETE', `/api/tabs/${t.id}?force=1`); await call('DELETE', `/api/projects/${p.id}`);
 });
 
 test('continue resumes the agent, and is only offered when it can', async () => {
