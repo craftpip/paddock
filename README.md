@@ -81,13 +81,15 @@ List them in `~/.config/termy/config.json` (see `config.example.json`) and resta
 There are two ways, and you can use either or both.
 
 - **Password.** Kept as a scrypt hash in `~/.config/termy/password.json`. Wrong tries are limited, and a new password signs every browser out.
-- **Knock.** A small separate service that sends one-time codes through a messaging bot, and gives several apps one sign-in. Register Termy there and add this to `config.json`. (Knock isn't published yet.)
+- **Knock.** A small separate service that sends one-time codes through a messaging bot, and gives several apps one sign-in. Register Termy there and add this to `config.json`. Termy accepts only sign-ins made with a code, not other sign-ins Knock may trust. (Knock isn't published yet.)
 
   ```json
   "knock": { "url": "http://127.0.0.1:8340", "key": "the key Knock printed" }
   ```
 
   To use only Knock, delete `password.json`.
+
+**Sign out** is at the bottom of the side panel. With Knock it signs this browser out of your other Knock apps on the same address too.
 
 ## Security
 

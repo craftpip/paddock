@@ -108,7 +108,7 @@ test('Knock: only a clear yes lets a browser in', async () => {
     let body = ''; req.on('data', (d) => { body += d; }); req.on('end', () => {
       seen.push({ url: req.url, key: req.headers.authorization, cookie: req.headers.cookie, ip: req.headers['x-forwarded-for'], body: body && JSON.parse(body) });
       const say = (code, data) => { res.writeHead(code, code === 302 ? { Location: '/health' } : {}); res.end(JSON.stringify(data)); };
-      if (req.url === '/check') return say(mode === 200 && !/knock=good/.test(req.headers.cookie) ? 401 : mode, {});
+      if (req.url === '/check') return say(mode === 200 && !/knock=good|panel=/.test(req.headers.cookie) ? 401 : mode, { by: /panel=/.test(req.headers.cookie) ? 'Other panel' : 'code' });
       if (req.url === '/send') return say(200, { request: 'r1', channel: 'Bot', seconds: 120, extra: 'x' });
       if (req.url === '/verify') return body.includes('123456') ? say(200, { token: 'g'.repeat(43), cookie: 'knock', max_age: 100 }) : say(401, { error: 'Wrong code.' });
       say(200, { signed_out: 1 });
@@ -121,6 +121,7 @@ test('Knock: only a clear yes lets a browser in', async () => {
   assert.deepEqual(a.ways(), { password: false, knock: true });
   assert.equal(await a.signedIn(req('')), false); assert.equal(seen.length, 0);
   assert.equal(await a.signedIn(req('knock=bad')), false);
+  assert.equal(await a.signedIn(req('panel=x')), false); // a sign-in Knock only trusts
   assert.equal(await a.signedIn(req('knock=good; termy_session=secret')), true);
   assert.deepEqual(seen.at(-1), { url: '/check', key: 'Bearer KEY', cookie: 'knock=good', ip: '10.0.0.5', body: '' });
   const n = seen.length; await a.signedIn(req('knock=good')); assert.equal(seen.length, n); // remembered for a moment

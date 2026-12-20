@@ -60,7 +60,11 @@ daylight.addEventListener('change', drawTheme);
 addEventListener('storage', (e) => { if (e.key === 'theme') drawTheme(); });
 $('settingsButton').onclick = () => { hideDrawer(); drawThemes(); $('settings').showModal(); };
 $('settingsClose').onclick = () => $('settings').close();
-$('signOut').onclick = async () => { try { await api('POST', 'signout', {}); } catch { return; } location.reload(); };
+$('signOut').onclick = async () => {
+  if (!await ask('Sign out in this browser? Your terminals keep running.', 'Sign out', 'Cancel')) return;
+  try { await api('POST', 'signout', {}); } catch { return; }
+  location.reload();
+};
 
 // ---------- install as an app. The browser offers it only on a secure address (HTTPS or localhost); elsewhere the button says so.
 let offer = null; // the browser's own install question, kept until the button is pressed
@@ -856,7 +860,8 @@ async function load() {
   if (!same) render();
 }
 
-function ask(text, yes) {
+function ask(text, yes, no = 'Keep it') {
+  $('askNo').textContent = no;
   $('askText').textContent = text; $('askYes').textContent = yes;
   $('ask').returnValue = ''; $('ask').showModal();
   return new Promise((done) => { $('ask').onclose = () => done($('ask').returnValue === 'yes'); });

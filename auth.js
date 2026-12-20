@@ -79,10 +79,11 @@ function auth(dir, knock) {
     const key = sha(`${address(req)}\n${cookies}`);
     if (Date.now() - (yes.get(key) || 0) < KNOCK_YES) return true;
     yes.delete(key);
-    let r;
-    try { r = await ask('/check', { headers: { Cookie: cookies, 'X-Forwarded-For': address(req) } }); await r.arrayBuffer(); } catch { return null; }
+    let r; let who;
+    try { r = await ask('/check', { headers: { Cookie: cookies, 'X-Forwarded-For': address(req) } }); who = await r.json(); } catch { return null; }
     if (r.status === 401) return false;
     if (r.status !== 200) { console.error(`Knock answered ${r.status}`); return null; }
+    if (who?.by !== 'code') return false; // Knock can also trust other sign-ins; a terminal on every device wants a code, and signing out must work
     if (yes.size > 500) yes.clear();
     yes.set(key, Date.now());
     return true;
