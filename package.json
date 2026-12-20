@@ -1,0 +1,20 @@
+{
+  "name": "termy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Terminals on all your devices, as tabs in one web page",
+  "license": "MIT",
+  "repository": "github:craftpip/termy",
+  "homepage": "https://craftpip.github.io/termy/",
+  "scripts": {
+    "start": "node server.js",
+    "postinstall": "node scripts/patch-xterm.js",
+    "test": "node --test test.js"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "node-pty": "1.1.0",
+    "ws": "^8.18.1"
+  }
+}

@@ -1,0 +1,183 @@
+// Runs tmux on a device: directly on this machine, over SSH on the others.
+// Termy uses its own tmux server (`-L termy`) and never reads or edits the user's ~/.tmux.conf.
+const { execFile } = require('child_process');
+const path = require('path');
+const pty = require('node-pty');
+
+const HISTORY = 10000;
+const TMUX = 'tmux -u -L termy -f /dev/null';
+const SETUP = 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; export PATH; ';
+
+const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+/** Quote a folder for the shell, keeping a leading ~ meaningful. */
+function qPath(p) {
+  if (p === '~') return '"$HOME"';
+  if (p.startsWith('~/')) return `"$HOME"/${q(p.slice(2))}`;
+  return q(p);
+}
+
+function sshArgs(d, { tty = false, dataDir }) {
+  const a = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=6', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
+    '-o', 'StrictHostKeyChecking=accept-new', '-o', 'LogLevel=ERROR'];
+  // Short commands share one connection. A terminal gets its own: sshd allows only 10 sessions per connection.
+  if (tty) a.push('-tt', '-o', 'ControlPath=none');
+  else a.push('-o', 'ControlMaster=auto', '-o', `ControlPath=${path.join(process.env.XDG_RUNTIME_DIR || dataDir, 'termy-%C')}`, '-o', 'ControlPersist=10m');
+  if (d.port) a.push('-p', String(d.port));
+  if (d.hostKeyAlias) a.push('-o', `HostKeyAlias=${d.hostKeyAlias}`);
+  a.push(d.ssh);
+  return a;
+}
+
+function argv(d, script, opts) {
+  return d.local ? ['/bin/sh', ['-c', SETUP + script]] : ['ssh', [...sshArgs(d, opts), SETUP + script]];
+}
+
+/** Run a short script. Never rejects: { code, out, err, offline }. */
+function run(d, script, dataDir, timeout = 15000, input) {
+  const [cmd, args] = argv(d, script, { dataDir });
+  return new Promise((resolve) => {
+    const child = execFile(cmd, args, { timeout, maxBuffer: 32 * 1024 * 1024 }, (e, out, err) => {
+      const code = e ? (typeof e.code === 'number' ? e.code : 255) : 0;
+      // 255 is ssh's own failure code, so the device could not be reached.
+      resolve({ code, out, err: String(err || '').trim(), offline: code === 255 });
+    });
+    if (input) { child.stdin.on('error', () => {}); child.stdin.end(input); } // an early exit is reported above
+  });
+}
+
+const folderExists = (d, dir, dataDir) => run(d, `test -d ${qPath(dir)} || exit 41`, dataDir);
+
+/** The folders inside `dir`: { home, at, names }. Follows links; `setup` is containerSetup()'s answer on a container device. */
+async function folders(d, dir, setup, dataDir) {
+  const list = `printf '%s\\0' "$HOME" "$PWD"; for f in */ .*/; do [ -d "$f" ] && printf '%s\\0' "\${f%/}"; done; true`;
+  const r = await run(d, d.container
+    ? `docker exec -u ${q(setup.user)} -e ${q(`HOME=${setup.home}`)} -w ${q(setup.dir)} ${q(d.container)} sh -c ${q(list)}`
+    : `cd ${qPath(dir)} 2>/dev/null || exit 41; sh -c ${q(list)}`, dataDir);
+  const [home, at, ...names] = r.out.split('\0');
+  return { ...r, home, at, names: names.filter((n) => n && n !== '.' && n !== '..' && !/[\x00-\x1f\x7f]/.test(n)) };
+}
+
+/** Start a session in `dir` and type `command` into its shell, so quitting it leaves a normal shell. */
+function create(d, session, { dir, command, cols, rows }, dataDir) {
+  // Our own service restart must not kill sessions on this machine, so tmux starts in its own scope.
+  const scope = d.local ? 'systemd-run --user --scope --quiet -- ' : '';
+  return run(d, [
+    `cd ${qPath(dir)} 2>/dev/null || exit 41`,
+    'command -v tmux >/dev/null 2>&1 || exit 42',
+    `${scope}${TMUX} start-server \\; set-option -g history-limit ${HISTORY} \\; set-option -g status off`
+      + ' \\; set-option -g escape-time 10 \\; set-option -g default-terminal screen-256color'
+      // No alternate screen on the outer terminal, so output lands in the browser's scrollback.
+      + " \\; set-option -g terminal-overrides 'xterm*:smcup@:rmcup@:Tc'"
+      + ` \\; new-session -d -s ${session} -c "$PWD" -x ${cols} -y ${rows} || exit 43`,
+    command ? `${TMUX} send-keys -t =${session}: -l -- ${q(command)} && ${TMUX} send-keys -t =${session}: Enter` : 'true',
+  ].join('\n'), dataDir, 20000);
+}
+
+/** 'alive' | 'ended' | 'offline' */
+async function status(d, session, dataDir) {
+  const r = await run(d, `${TMUX} has-session -t =${session} 2>/dev/null || exit 44`, dataDir);
+  return r.code === 0 ? 'alive' : r.code === 44 ? 'ended' : 'offline';
+}
+
+/** A checksum of the text on screen, for each session that printed something in the last seconds: a Map, or null when the device can't say.
+ *  The text, because some programs (Antigravity) keep redrawing the same screen while they wait. */
+async function screens(d, dataDir) {
+  const r = await run(d, `now=$(date +%s); ${TMUX} list-windows -a -F '#{session_name} #{window_activity}' 2>/dev/null | while read -r s at; do
+[ $((now - at)) -gt 4 ] || echo "$s $(${TMUX} capture-pane -p -t "=$s:" 2>/dev/null </dev/null | cksum)"; done; true`, dataDir);
+  if (r.code !== 0) return null;
+  return new Map(r.out.trim().split(/\r?\n/).filter(Boolean).map((x) => [x.slice(0, x.indexOf(' ')), x.slice(x.indexOf(' ') + 1)]));
+}
+
+/** Have tmux paint the whole screen again in the browser. */
+const repaint = (d, session, dataDir) => run(d, `${TMUX} list-clients -t =${session} -F '#{client_name}' 2>/dev/null | while read -r c; do ${TMUX} refresh-client -t "$c"; done`, dataDir);
+
+/** The program in front in the session, or '' when the shell is just waiting at its prompt. A running
+ *  shell script also shows up as `bash`, so compare process groups instead of trusting the name. */
+async function foreground(d, session, dataDir) {
+  const r = await run(d, `set -- $(${TMUX} display-message -p -t =${session}: '#{pane_pid} #{pane_current_command}' 2>/dev/null)\n`
+    + '[ -n "$1" ] || exit 44; [ "$(ps -o tpgid= -p "$1" | tr -d " ")" = "$1" ] || echo "$2"', dataDir);
+  return { offline: r.offline, name: r.out.trim() };
+}
+
+/** What is installed there: { names, hermes: profiles, openclaw: agents }. On a container device it looks inside the container.
+ *  Elsewhere it needs the user's login shell: agents are often on a PATH set in ~/.bashrc. */
+async function installed(d, names, dataDir) {
+  const look = `for c in ${names.join(' ')}; do command -v "$c" >/dev/null 2>&1 && echo "termy:$c"; done
+for p in "$HOME"/.hermes/profiles/*/ "$HOME"/.openclaw/agents/*/; do [ -d "$p" ] && echo "termysub:$p"; done; true`;
+  const r = await run(d, d.container
+    ? `docker exec ${q(d.container)} true 2>/dev/null || exit 45; docker exec ${q(d.container)} sh -c ${q(look)} 2>/dev/null`
+    : `"\${SHELL:-/bin/sh}" -lic ${q(look)} 2>/dev/null </dev/null`, dataDir, 20000);
+  const subs = (kind) => [...r.out.matchAll(/^termysub:.*\/\.(hermes|openclaw)\/\w+\/([\w.-]+)\/\r?$/gm)].filter((m) => m[1] === kind).map((m) => m[2]);
+  return { ...r, names: names.filter((n) => r.out.split(/\r?\n/).includes(`termy:${n}`)), hermes: subs('hermes'), openclaw: subs('openclaw') };
+}
+
+/** The device's running containers and the agents in each: [{ container, agents }], the ones with agents first. */
+async function scanContainers(d, names, dataDir) {
+  const look = `for c in ${names.join(' ')}; do command -v "$c" >/dev/null 2>&1 && echo "$c"; done; true`;
+  const r = await run(d, `command -v docker >/dev/null 2>&1 || exit 47; list=$(docker ps --format '{{.Names}}' 2>/dev/null) || exit 47
+[ -n "$list" ] || exit 0; printf 'termy:%s\n' $list
+printf '%s\n' "$list" | xargs -P 8 -I{} sh -c 'for a in $(timeout 8 docker exec "$1" sh -c "$2" 2>/dev/null); do echo "termy:$1:$a"; done' sh {} ${q(look)}; true`, dataDir, 30000);
+  const all = new Map();
+  for (const [, name, agent] of r.out.matchAll(/^termy:([\w.-]+)(?::(\S+))?$/gm)) {
+    if (!all.has(name)) all.set(name, []);
+    if (names.includes(agent)) all.get(name).push(agent);
+  }
+  const found = [...all].map(([container, agents]) => ({ container, agents }));
+  return { ...r, found: found.sort((a, b) => !b.agents.length - !a.agents.length ? !a.agents.length - !b.agents.length : a.container.localeCompare(b.container)) };
+}
+
+/** How to start `agent` in a container: { user: 'uid:gid', dir, home }.
+ *  It must run as the user the agent already uses there. A different one (root, usually) leaves files behind
+ *  that the container's own agent can't write, which breaks it. So copy a running one, else the owner of its settings. */
+async function containerSetup(d, { container, agent, dir }, dataDir) {
+  const probe = `set -f; for p in $(set +f; echo /proc/[0-9]*); do
+  set -- $(tr "\\0" " " <"$p/cmdline" 2>/dev/null)
+  a=\${1##*/}; if [ "$a" = "$A" ] || [ "\${a#"$A"-}" != "$a" ] || [ "\${2##*/}" = "$A" ]; then
+    echo "$(stat -c %u:%g "$p") $(tr "\\0" "\\n" <"$p/environ" | sed -n "s/^HOME=//p" | head -n 1)"; exit; fi; done
+for f in "$H/.$A" "$H/.local/share/$A" "$H/.config/$A"; do [ -e "$f" ] && { echo "$(stat -c %u:%g "$f") $H"; exit; }; done; true`;
+  const r = await run(d, `C=${q(container)}
+own=$(docker exec "$C" sh -c 'echo "$(id -u):$(id -g) $HOME"' 2>/dev/null) || exit 45
+as=$(docker exec -u 0 -e A=${q(agent)} -e H="\${own#* }" "$C" sh -c ${q(agent ? probe : 'true')} 2>/dev/null)
+[ -n "$as" ] || as=$own
+home=\${as#* }; [ -n "$home" ] || home=\${own#* }
+docker exec -u "\${as%% *}" "$C" test -r "$home" || { as=$own; home=\${own#* }; }
+dir=${dir === '~' ? '$home' : dir.startsWith('~/') ? `$home/${q(dir.slice(2))}` : q(dir)}
+docker exec -u "\${as%% *}" "$C" test -d "$dir" || exit 46
+printf '%s\\n' "\${as%% *}" "$home" "$dir"`, dataDir, 20000);
+  const [user, home, at] = r.out.trim().split('\n');
+  return { ...r, user, home, dir: at };
+}
+
+/** Ending a tab only ends `docker exec` on the device; the agent inside would keep running. Find it by its TERMY mark.
+ *  This runs as the agent's own user: root in a container may not read another user's /proc/<pid>/environ. */
+const killInContainer = (d, { container, user }, session, dataDir) => run(d, `docker exec -u ${q(user || '0')} ${q(container)} sh -c ${q(
+  `for s in TERM KILL; do for p in /proc/[0-9]*; do tr "\\0" "\\n" <"$p/environ" 2>/dev/null | grep -qx "TERMY=${session}" && kill -$s "\${p#/proc/}"; done; [ $s = KILL ] || sleep 2; done; true`)} >/dev/null 2>&1; true`, dataDir);
+
+const kill = (d, session, dataDir) => run(d, `${TMUX} kill-session -t =${session} 2>/dev/null; true`, dataDir);
+
+/** Save a pasted or dropped file where the tab's program can read it: { path }. Ours older than a week are cleared out. */
+async function putFile(d, { name, data, user }, dataDir) {
+  const save = (dir) => `umask 077; f=${dir}; mkdir -p "$f" || exit 48; find "$f" -type f -mtime +7 -delete 2>/dev/null
+f=$f/${q(name)}; cat >"$f" && [ "$(wc -c <"$f")" -eq ${data.length} ] || { rm -f "$f"; exit 48; }; echo "$f"`;
+  const r = await run(d, d.container
+    ? `docker exec -i ${user ? `-u ${q(user)} ` : ''}${q(d.container)} sh -c ${q(save('/tmp/termy-$(id -u)'))}`
+    : save('"$HOME/.cache/termy"'), dataDir, 90000, data);
+  return { ...r, path: r.out.trim() };
+}
+
+/** Lines that have scrolled off the session's screen. */
+async function history(d, session, dataDir) {
+  const r = await run(d, `n=$(${TMUX} display-message -p -t =${session}: '#{history_size}') && [ "$n" -gt 0 ] && `
+    + `${TMUX} capture-pane -t =${session}: -p -e -S -${HISTORY} -E -1; true`, dataDir, 20000);
+  return r.code === 0 ? r.out.replace(/\r?\n$/, '') : '';
+}
+
+/** A real PTY on `tmux attach`. `-d` detaches whoever else was attached. */
+function attach(d, session, { cols, rows }, dataDir) {
+  const [cmd, args] = argv(d, `${TMUX} set-option -gw fill-character ' ' 2>/dev/null; exec ${TMUX} attach-session -t =${session}`, { tty: true, dataDir });
+  return pty.spawn(cmd, args, {
+    name: 'xterm-256color', cols, rows, cwd: '/', env: { ...process.env, TERM: 'xterm-256color' },
+  });
+}
+
+module.exports = { q, qPath, argv, run, folderExists, create, status, screens, foreground, installed, scanContainers, containerSetup, killInContainer, kill, repaint, folders, history, putFile, attach };

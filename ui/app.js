@@ -1,0 +1,1274 @@
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const touch = matchMedia('(pointer: coarse)').matches;
+
+let state = { projects: [], tabs: [], devices: [] };
+const POP = new URLSearchParams(location.search).get('pop'); // this window shows one popped-out tab
+let active = POP || localStorage.getItem('tab') || '';
+const held = { ctrl: false, alt: false }; // on-screen Ctrl and Alt, waiting for the next key
+const panes = new Map(); // tab id -> Pane, created the first time a tab is shown
+
+async function api(method, url, body) {
+  let r;
+  try {
+    r = await fetch('/api/' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  } catch { throw new Error("Can't reach Termy. Check your connection."); }
+  if (r.status === 401) { location.reload(); throw new Error('Signed out.'); }
+  const data = await r.json();
+  if (!r.ok) throw Object.assign(new Error(data.error), { status: r.status });
+  return data;
+}
+
+// ---------- text size, remembered by each browser
+const FONT = touch ? { min: 8, max: 20, normal: 12 } : { min: 8, max: 32, normal: 14 };
+let fontSize = FONT.normal;
+const readFont = () => { fontSize = Math.max(FONT.min, Math.min(FONT.max, parseInt(localStorage.getItem('fontSize'), 10) || FONT.normal)); };
+readFont();
+function drawFont() {
+  for (const p of panes.values()) if (p.term.options.fontSize !== fontSize) { p.term.options.fontSize = fontSize; p.resize(); }
+  drawStatus();
+}
+function setFont(size) {
+  size = Math.max(FONT.min, Math.min(FONT.max, Math.round(size)));
+  if (size === fontSize) return;
+  fontSize = size; localStorage.setItem('fontSize', size); drawFont();
+}
+addEventListener('storage', (e) => { if (e.key === 'fontSize') { readFont(); drawFont(); } }); // changed in another window
+
+// ---------- themes, remembered by each browser
+function drawTheme() {
+  paintPage();
+  for (const p of panes.values()) { p.term.options.theme = terminalTheme(); p.term.options.minimumContrastRatio = terminalContrast(); }
+  drawThemes();
+}
+function drawThemes() {
+  const card = (id, name, looks) => {
+    const b = el('button', { className: 'card', ariaPressed: String(themeChoice() === id), onclick: () => { localStorage.setItem('theme', id); drawTheme(); } });
+    const look = el('span', { className: 'look' });
+    look.style.background = looks.length > 1 ? `linear-gradient(115deg, ${looks[0].page[0]} 50%, ${looks[1].page[0]} 50%)` : looks[0].page[0];
+    look.style.border = `1px solid ${looks[0].page[4]}`;
+    [[looks[0].page[8], 38], [looks[0].page[5], 72], [looks[0].term[2], 52]].forEach(([c, w]) => { const l = el('i'); l.style.background = c; l.style.width = `${looks.length > 1 ? w * 0.55 : w}%`; look.append(l); });
+    b.append(look, name);
+    return b;
+  };
+  const group = (title, cards) => [el('h3', { textContent: title }), el('div', { className: 'cards' }, ...cards)];
+  const of = (kind) => THEMES.filter((t) => t.kind === kind).map((t) => card(t.id, t.name, [t]));
+  $('themes').replaceChildren(...group('Dark themes', of('dark')), ...group('Light themes', of('light')),
+    ...group('Automatic', [card('system', 'Same as device', [THEMES[0], THEMES.find((t) => t.id === 'light')])]));
+}
+daylight.addEventListener('change', drawTheme);
+addEventListener('storage', (e) => { if (e.key === 'theme') drawTheme(); });
+$('settingsButton').onclick = () => { hideDrawer(); drawThemes(); $('settings').showModal(); };
+$('settingsClose').onclick = () => $('settings').close();
+$('signOut').onclick = async () => { try { await api('POST', 'signout', {}); } catch { return; } location.reload(); };
+
+// ---------- install as an app. The browser offers it only on a secure address (HTTPS or localhost); elsewhere the button says so.
+let offer = null; // the browser's own install question, kept until the button is pressed
+const isApp = matchMedia('(display-mode: standalone)');
+const drawInstall = () => { $('install').hidden = !!POP || isApp.matches || !!navigator.standalone; };
+drawInstall(); isApp.addEventListener('change', drawInstall);
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e; drawInstall(); });
+addEventListener('appinstalled', () => { offer = null; $('install').hidden = true; });
+$('install').onclick = () => {
+  hideDrawer();
+  if (offer) { offer.prompt(); offer = null; return; } // an offer works once; the browser sends a new one if it was declined
+  $('installHow').textContent = /iPhone|iPad|Macintosh/.test(navigator.userAgent) && /^((?!Chrome|Chromium|CriOS|Firefox|Edg).)*$/.test(navigator.userAgent)
+    ? (touch ? 'Press Share in Safari, then Add to Home Screen.' : 'In Safari, choose File, then Add to Dock.')
+    : isSecureContext ? "Open the browser's menu and choose Install app or Add to Home screen. If it isn't there, Termy may already be installed, or this browser can't install apps."
+    : `This address (${location.host}) isn't secure, so the browser won't install Termy as an app. It needs an https:// address.`;
+  $('installer').showModal();
+};
+$('installClose').onclick = () => $('installer').close();
+
+const keysShown = () => !$('app').classList.contains('nokeys');
+const showKeys = (on) => $('app').classList.toggle('nokeys', !on);
+if (touch) showKeys(false); // a tap on the terminal brings them
+
+// ---------- one terminal
+class Pane {
+  constructor(tab) {
+    this.tab = tab;
+    this.host = el('div', { className: 'host' });
+    this.note = el('div', { className: 'note', hidden: true });
+    this.tip = el('div', { className: 'tip', hidden: true, role: 'status' });
+    this.head = el('div', { className: 'head' });
+    this.root = el('div', { className: 'pane' }, this.head, this.host, this.note, this.tip);
+    this.root.addEventListener('pointerdown', (e) => { if (active !== tab.id && !e.target.closest('.head button')) { active = tab.id; render(); } this.front(); }, true);
+    $('panes').append(this.root);
+    this.term = new Terminal({
+      cursorBlink: true, scrollback: 10000, lineHeight: 1.15, fontSize,
+      ...(touch ? { overviewRuler: { width: 1 } } : {}), // no room kept for a scrollbar: you scroll by dragging
+      fontFamily: '"Cascadia Code","Fira Code","DejaVu Sans Mono",Menlo,monospace',
+      theme: terminalTheme(), minimumContrastRatio: terminalContrast(),
+    });
+    this.fit = new FitAddon.FitAddon();
+    this.term.loadAddon(this.fit);
+    this.term.open(this.host);
+    this.fit.fit();
+    this.term.onData((d) => this.type(d));
+    this.term.attachCustomKeyEventHandler((e) => {
+      // Leave copy (with a selection) and paste to the browser.
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && ['+', '=', '-', '0'].includes(k)) {
+        if (e.type === 'keydown') { e.preventDefault(); setFont(k === '0' ? FONT.normal : fontSize + (k === '-' ? -1 : 1)); }
+        return false;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && ((k === 'c' && this.term.hasSelection()) || k === 'v')) return false;
+      return true;
+    });
+    // The wheel must never turn into arrow keys inside a full-screen program.
+    this.term.attachCustomWheelEventHandler(() => this.term.buffer.active.type !== 'alternate');
+    this.dragToScroll();
+    this.zoomText();
+    this.takeFiles();
+    this.openLinks();
+    if (touch) this.tapForKeys();
+    this.watch = new ResizeObserver(() => {
+      if (!sizing) return this.resize();
+      this.soon ||= setTimeout(() => { this.soon = null; this.resize(); }, 80); // a line is being dragged: not on every step
+    });
+    this.watch.observe(this.host);
+    this.delay = 1000;
+    if (popped.has(tab.id)) this.away(); else this.connect();
+  }
+
+  /** On a phone a tap shows our keys together with the phone's keyboard; the next tap hides both. */
+  tapForKeys() {
+    let shown = false; // before this tap
+    this.host.addEventListener('touchstart', () => { shown = keysShown(); }, { capture: true, passive: true });
+    this.term.textarea.addEventListener('focus', () => showKeys(true));
+    this.host.addEventListener('click', () => { // only a real tap gets here, not a drag or a pinch
+      if (this.onLink) return; // it opened a web address: the keyboard stays as it was
+      if (shown) this.term.blur(); else this.term.focus();
+      showKeys(!shown);
+    });
+  }
+
+  /** A click on a web address opens it here, in this browser: a program in the terminal may run on a device without one. */
+  openLinks() {
+    const open = (e, url) => { if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener'); };
+    let over = false;
+    const hover = () => { over = true; }; const leave = () => { over = false; };
+    this.term.options.linkHandler = { activate: open, hover, leave };
+    this.term.registerLinkProvider({ provideLinks: (y, done) => {
+      const b = this.term.buffer.active; const first = Math.max(0, y - 13); const rows = [];
+      for (let r = first; r < Math.min(b.length, y + 12); r++) {
+        const line = b.getLine(r); const cells = [];
+        for (let x = 0; x < line.length; x++) { const c = line.getCell(x); cells.push(c.getWidth() ? c.getChars() || ' ' : ''); } // '' is the second half of a wide character
+        rows.push({ cells, wrapped: line.isWrapped });
+      }
+      const at = (p) => ({ x: p.x + 1, y: p.y + first + 1 });
+      done(findLinks(rows).map((l) => ({ text: l.url, range: { start: at(l.start), end: at(l.end) }, activate: open, hover, leave }))
+        .filter((l) => l.range.start.y <= y && l.range.end.y >= y));
+    } });
+    // A program that asked for the mouse must not get this click too, and a tap must not move the focus, which would open the keyboard.
+    this.term.element.querySelector('.xterm-screen').addEventListener('mousedown', (e) => {
+      this.onLink = over && !e.button;
+      if (this.onLink && (this.term.modes.mouseTrackingMode !== 'none' || matchMedia('(pointer:coarse)').matches)) { e.stopPropagation(); e.preventDefault(); }
+    });
+  }
+
+  /** Pasted or dropped images and files go to the tab's device, and their path is typed in. Claude Code and Codex attach an image by its path. */
+  takeFiles() {
+    this.root.addEventListener('paste', (e) => {
+      const files = [...e.clipboardData.files];
+      const text = e.clipboardData.getData('text/plain').trim();
+      // Copied text can carry a picture of itself; then the text is what was meant. A file manager adds only the files' own paths.
+      if (!files.length || (text && !text.split(/\r?\n/).every((l) => files.some((f) => l.endsWith(f.name) || l.endsWith(encodeURIComponent(f.name)))))) return;
+      e.preventDefault(); e.stopPropagation();
+      this.addFiles(files);
+    }, true);
+    const has = (e) => e.dataTransfer?.types.includes('Files');
+    this.root.addEventListener('dragover', (e) => { if (has(e)) { this.root.classList.add('over'); this.hint('Drop to add it here'); } });
+    this.root.addEventListener('dragleave', (e) => { if (!this.root.contains(e.relatedTarget)) { this.root.classList.remove('over'); this.hint(); } });
+    this.root.addEventListener('drop', (e) => {
+      this.root.classList.remove('over'); this.hint();
+      if (has(e)) this.addFiles([...e.dataTransfer.files]);
+    });
+  }
+
+  async addFiles(files) {
+    for (const [i, f] of files.entries()) {
+      if (!this.ready) return this.hint('This tab is not connected.', 5000);
+      this.hint(`Adding ${f.type.startsWith('image/') ? 'image' : f.name}${files.length > 1 ? ` ${i + 1} of ${files.length}` : ''}…`);
+      try {
+        let r;
+        try { r = await fetch(`/api/tabs/${this.tab.id}/files?name=${encodeURIComponent(f.name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f }); }
+        catch { throw new Error(`Couldn't send ${f.name}.`); }
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error);
+        if (i) this.term.paste(' ');
+        this.term.paste(data.path);
+      } catch (e) { return this.hint(e.message, 6000); }
+    }
+    this.hint(); this.term.focus();
+  }
+
+  /** A line at the bottom of the terminal. */
+  hint(text, ms) {
+    clearTimeout(this.hinting);
+    this.tip.hidden = !text; this.tip.textContent = text || '';
+    if (ms) this.hinting = setTimeout(() => this.hint(), ms);
+  }
+
+  /** Ctrl and the wheel, or two fingers, change the text size. */
+  zoomText() {
+    let turned = 0;
+    this.host.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey) { if (e.deltaY < 0) this.fetchPast(); return; }
+      e.preventDefault(); e.stopPropagation();
+      turned += e.deltaMode ? e.deltaY * 40 : e.deltaY;
+      if (Math.abs(turned) >= 40) { setFont(fontSize - Math.sign(turned)); turned = 0; }
+    }, { capture: true, passive: false });
+    let from = null;
+    const apart = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    this.host.addEventListener('touchstart', (e) => { from = e.touches.length === 2 ? { apart: apart(e), size: fontSize } : null; }, { passive: true });
+    this.host.addEventListener('touchmove', (e) => {
+      if (!from || e.touches.length !== 2) return;
+      e.preventDefault(); setFont(from.size * apart(e) / from.apart);
+    }, { passive: false });
+    this.host.addEventListener('touchend', () => { from = null; }, { passive: true });
+  }
+
+  connect() {
+    clearTimeout(this.retry); this.retry = null;
+    this.ready = false;
+    this.old = this.ws;
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = this.ws = new WebSocket(`${proto}://${location.host}/ws/${this.tab.id}?cols=${this.term.cols}&rows=${this.term.rows}&v=${document.documentElement.dataset.v}`);
+    if (this.old) this.old.close();
+    setTimeout(() => { if (ws === this.ws && !this.ready && ws.readyState < 2 && this.note.hidden) this.say('Connecting…'); }, 500);
+    setTimeout(() => { if (ws === this.ws && !this.ready && ws.readyState < 2) ws.onclose({ code: 0 }); }, 15000); // stuck: try a new one
+    let first = true;
+    ws.onmessage = ({ data }) => {
+      if (ws !== this.ws) return;
+      if (first) { first = false; this.term.reset(); }
+      if (data.startsWith('\0\0')) {
+        const f = JSON.parse(data.slice(2));
+        if (f.type === 'history') return this.refill(f.text);
+        this.ready = true; this.delay = 1000; this.say(); this.resize(true); drawStatus(); this.front();
+        if (active === this.tab.id && !touch && !document.querySelector('dialog[open]')) this.term.focus();
+        return;
+      }
+      this.stale = true;
+      this.term.write(data);
+    };
+    ws.onclose = ({ code }) => {
+      if (ws !== this.ws) return;
+      this.ready = false; drawStatus();
+      if (code === 4004) { load().catch(() => {}); return this.ended(); }
+      if (code === 4401) return location.reload();
+      this.say(code === 4002 ? `Can't reach ${deviceName(this.tab.device)}. Trying again…` : 'Connection lost. Reconnecting…');
+      clearTimeout(this.retry); this.retry = setTimeout(() => { this.retry = null; this.connect(); }, this.delay);
+      this.delay = Math.min(this.delay * 2, 10000);
+    };
+  }
+
+  wake() { if (this.retry) { this.delay = 1000; this.connect(); } }
+
+  /** The tab lives in its own window now. */
+  away() {
+    clearTimeout(this.retry);
+    const ws = this.ws; this.ws = null; this.ready = false;
+    if (ws) ws.close();
+    this.say('This tab is in its own window.', 'Show window', () => popOut(this.tab));
+    this.note.append(el('button', { className: 'btn', textContent: 'Bring it back', onclick: () => channel.postMessage({ type: 'close', id: this.tab.id }) }));
+    if (active === this.tab.id) drawStatus();
+  }
+
+  ended() {
+    this.say('This session has ended.', 'Start new', () => this.restart(false));
+    if (this.tab.resumes) this.note.append(el('button', { className: 'btn', textContent: 'Continue last session', onclick: () => this.restart(true) }));
+  }
+
+  async restart(resume) {
+    this.say('Starting…');
+    try { await api('POST', `tabs/${this.tab.id}/restart`, { cols: this.term.cols, rows: this.term.rows, continue: resume }); this.connect(); }
+    catch (e) { this.say(e.message, 'Try again', () => this.restart(resume)); }
+  }
+
+  say(text, action, fn) {
+    this.note.hidden = !text;
+    this.note.replaceChildren(text || '');
+    if (action) this.note.append(el('button', { className: 'btn main', textContent: action, onclick: fn }));
+  }
+
+  /** Used here now: the session takes this screen's size. It stays live on the others. */
+  front() { if (!document.hidden && active === this.tab.id) this.send('\0\0' + JSON.stringify({ type: 'front' })); }
+
+  send(s) { if (this.ready && this.ws?.readyState === 1) this.ws.send(s); }
+
+  type(d) {
+    if (d.length === 1 && (held.ctrl || held.alt)) {
+      if (held.ctrl && /[a-z@[\\\]^_ ]/i.test(d)) d = String.fromCharCode(d.toUpperCase().charCodeAt(0) & 31);
+      if (held.alt) d = '\x1b' + d;
+      release();
+    }
+    this.send(d);
+  }
+
+  resize(force) {
+    if (!this.host.clientWidth || !this.host.clientHeight) return;
+    const { cols, rows } = this.term;
+    this.fit.fit();
+    if (force || cols !== this.term.cols || rows !== this.term.rows) {
+      this.send('\0\0' + JSON.stringify({ type: 'resize', cols: this.term.cols, rows: this.term.rows }));
+      if (active === this.tab.id) drawStatus();
+    }
+  }
+
+  /** Scrolling up from the bottom: get the lines tmux skipped while output was fast. */
+  fetchPast() {
+    const b = this.term.buffer.active;
+    if (!this.stale || b.viewportY < b.baseY || this.term.modes.mouseTrackingMode !== 'none' || Date.now() - (this.fetched || 0) < 2000) return;
+    this.stale = false; this.fetched = Date.now();
+    this.send('\0\0' + JSON.stringify({ type: 'history' }));
+  }
+
+  /** Put tmux's history above the screen and stay where the user has scrolled to. tmux repaints the screen right after. */
+  refill(text) {
+    if (this.term.modes.mouseTrackingMode !== 'none') return;
+    const was = this.term.buffer.active;
+    const up = was.baseY - was.viewportY;
+    this.term.write('\x1b[0m\x1b[H\x1b[2J\x1b[3J' + text.replace(/\r?\n/g, '\r\n') + '\x1b[0m' + '\r\n'.repeat(this.term.rows), () => {
+      this.term.scrollToLine(Math.max(0, this.term.buffer.active.baseY - up));
+    });
+  }
+
+  dragToScroll() {
+    let y = null;
+    this.host.addEventListener('touchstart', (e) => { y = e.touches.length === 1 ? e.touches[0].clientY : null; }, { passive: true });
+    this.host.addEventListener('touchmove', (e) => {
+      if (y === null) return;
+      const line = this.host.clientHeight / this.term.rows;
+      const n = Math.trunc((y - e.touches[0].clientY) / line);
+      if (n) {
+        y -= n * line;
+        if (n < 0) this.fetchPast();
+        // A program that asked for the mouse (Claude, opencode) keeps its own history: turn the wheel there instead.
+        if (this.term.modes.mouseTrackingMode === 'none') this.term.scrollLines(n);
+        else for (let i = Math.abs(n); i--;) this.turnWheel(Math.sign(n), e.touches[0]);
+      }
+      e.preventDefault(); e.stopPropagation();
+    }, { passive: false, capture: true });
+  }
+
+  turnWheel(way, at) {
+    this.term.element.dispatchEvent(new WheelEvent('wheel', { deltaY: way, deltaMode: 1, clientX: at.clientX, clientY: at.clientY, bubbles: true, cancelable: true }));
+  }
+
+  dispose() {
+    clearTimeout(this.retry); clearTimeout(this.soon);
+    const ws = this.ws; this.ws = null; if (ws) ws.close();
+    this.watch.disconnect(); this.term.dispose(); this.root.remove();
+  }
+}
+
+// A file dropped anywhere must not replace the page.
+for (const type of ['dragover', 'drop']) addEventListener(type, (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+
+// ---------- tabs in their own windows
+// The main page and the windows talk over a channel, so this also works after either one is reloaded.
+const popped = new Set();
+const channel = new BroadcastChannel('termy');
+channel.onmessage = ({ data: { type, id } }) => {
+  if (POP) {
+    if (type === 'who') channel.postMessage({ type: 'here', id: POP });
+    if (id === POP && type === 'close') window.close();
+    if (id === POP && type === 'focus') window.focus();
+    return;
+  }
+  if (type === 'switch' && inWindows()) switchMode();
+  const p = panes.get(id);
+  if (type === 'here' && !popped.has(id)) { popped.add(id); if (p) p.away(); render(); }
+  if (type === 'gone' && popped.delete(id)) { if (p) p.connect(); render(); }
+};
+
+/** Open the tab's window where it was last time. Kept by tab name, so closing and reopening a project finds it again.
+ *  False when the browser blocked it. */
+function openWindow(t, nth = 0, spot = null) {
+  let at = { x: screenX + 60 + (nth % 8) * 44, y: screenY + 60 + (nth % 8) * 36, w: 900, h: 600 };
+  try { at = JSON.parse(localStorage.getItem(`window:${t.name}`)) || at; } catch { /* use the default */ }
+  if (spot) Object.assign(at, spot);
+  const name = `termy-${t.id}`;
+  if (popped.has(t.id)) { channel.postMessage({ type: 'focus', id: t.id }); window.open('', name)?.focus(); return true; }
+  if (!window.open(`/?pop=${t.id}`, name, `popup,width=${at.w},height=${at.h},left=${at.x},top=${at.y}`)) return false;
+  popped.add(t.id); panes.get(t.id)?.away(); // don't wait for the window to say so
+  return true;
+}
+/** Open windows for these tabs. Until pop-ups are allowed a browser gives one window per click, so ask for another click. */
+async function popOut(...list) {
+  let left = list.filter((t, i) => !openWindow(t, i));
+  while (left.length) {
+    render();
+    if (!await ask(`The browser blocked ${left.length === 1 ? 'a window' : `${left.length} windows`}. To stop this, allow pop-ups for this page: the small icon at the end of the address bar.`, left.length === 1 ? 'Open it' : 'Open next')) break;
+    left = left.filter((t) => state.tabs.some((x) => x.id === t.id) && !openWindow(t, list.indexOf(t)));
+  }
+  render();
+}
+
+// Windows mode, on a computer: every tab lives in its own window, new ones too.
+const inWindows = () => !POP && !touch && localStorage.getItem('windows') === '1';
+function drawMode() {
+  $('popAll').ariaPressed = String(inWindows());
+  $('popAll').title = $('popAll').ariaLabel = `${inWindows() ? 'Turn all windows back into tabs' : 'Open all tabs as windows'} (Ctrl+Shift+E)`;
+}
+function switchMode() {
+  if (POP) { channel.postMessage({ type: 'switch' }); return; }
+  if (touch) return;
+  const on = !inWindows();
+  localStorage.setItem('windows', on ? '1' : '0'); drawMode();
+  if (on) popOut(...state.tabs.filter((t) => !popped.has(t.id)));
+  else for (const id of popped) channel.postMessage({ type: 'close', id });
+}
+addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyE') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) switchMode(); }
+  // Next and previous tab. Only an installed app gets these keys; in a normal browser window they are the browser's own.
+  if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'Tab' && !POP && !document.querySelector('dialog[open]')) {
+    e.preventDefault(); e.stopPropagation();
+    const n = state.tabs.length; const i = state.tabs.findIndex((t) => t.id === active);
+    if (n > 1) show(state.tabs[(i + (e.shiftKey ? n - 1 : 1)) % n].id);
+  }
+}, true);
+$('popAll').onclick = switchMode;
+drawMode();
+
+if (POP) {
+  $('app').classList.add('pop');
+  const remember = () => {
+    const t = state.tabs.find((x) => x.id === POP);
+    if (t && innerWidth > 100) localStorage.setItem(`window:${t.name}`, JSON.stringify({ x: screenX, y: screenY, w: innerWidth, h: innerHeight }));
+  };
+  setInterval(remember, 1000); // there is no event for a moved window
+  addEventListener('pagehide', () => { remember(); channel.postMessage({ type: 'gone', id: POP }); });
+  channel.postMessage({ type: 'here', id: POP });
+} else channel.postMessage({ type: 'who' });
+$('pop').onclick = () => { const t = state.tabs.find((x) => x.id === active); if (t) popOut(t); };
+
+// ---------- tabs
+const deviceName = (id) => state.devices.find((d) => d.id === id)?.name || id;
+const where = (p) => [deviceName(p.device), p.path, p.command].filter(Boolean).join(' · ');
+
+const CROSS = '<svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
+const PENCIL = '<svg viewBox="0 0 16 16"><path d="M3 13l.7-3L10.5 3.2l2.3 2.3L6 12.3z"/></svg>';
+/** The icon for what runs in a tab or project: an agent, a plain shell, or some other command. */
+function glyph({ command }) {
+  const name = command.trim().split(/\s+/)[0].split('/').pop();
+  return icon(Object.hasOwn(COLORS, name) ? name : name ? 'command' : 'shell');
+}
+/** A device's initial, or as many letters as it takes to tell it from the others: H, but Me and Ma. */
+function initials(id) {
+  const name = deviceName(id); const others = state.devices.filter((d) => d.id !== id).map((d) => d.name.toLowerCase());
+  let n = 1;
+  while (n < 3 && n < name.length && others.some((o) => o.startsWith(name.slice(0, n).toLowerCase()))) n++;
+  return name[0].toUpperCase() + name.slice(1, n);
+}
+/** A project's letters: Te for termy, MS for medu-server, and one more where two projects would get the same. */
+function projectLetters(name) {
+  const code = (s, more) => {
+    const words = s.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    if (words.length < 2) { const w = words[0] || s; return w[0].toUpperCase() + w.slice(1, 2 + more); }
+    return words.slice(0, 3).map((w) => w[0].toUpperCase()).join('') + words[Math.min(words.length, 3) - 1].slice(1, 1 + more);
+  };
+  const others = state.projects.map((p) => p.name).filter((o) => o.toLowerCase() !== name.toLowerCase());
+  let more = 0;
+  while (more < 3 && others.some((o) => code(o, more).toLowerCase() === code(name, more).toLowerCase())) more++;
+  return code(name, more);
+}
+/** A tab's icon, with its device's letters on the corner. */
+function tabGlyph(t) { const g = glyph(t); g.dataset.device = initials(t.device); return g; }
+const deviceIcon = (id) => icon(state.devices.find((d) => d.id === id)?.icon);
+
+function drawTree(now) {
+  const rows = [];
+  for (const d of state.devices) {
+    const list = state.projects.filter((p) => p.device === d.id);
+    if (list.length) rows.push(el('div', { className: 'device' }, deviceIcon(d.id), d.name));
+    for (const p of list) {
+      const open = state.tabs.filter((t) => t.place === p.id);
+      const item = el('div', { className: 'item', title: where(p) },
+        el('button', { className: 'go', onclick: () => { hideDrawer(); choose(p.device, p.id); openMenu(); } }, el('span', { textContent: p.name })));
+      if (open.length || p.resumes) item.append(el('button', { className: 'act cont', textContent: 'Continue', ariaLabel: `Continue ${p.name}`, onclick: () => { hideDrawer(); continueProject(p); } }));
+      item.append(el('button', { className: 'act', innerHTML: PENCIL, title: 'Edit', ariaLabel: `Edit ${p.name}`, onclick: () => edit(p, true) }));
+      if (open.length) item.append(el('span', { className: 'live', title: `Open: ${open.map((t) => t.name).join(', ')}` }, ...open.slice(0, 3).map(glyph), ...(open.length > 3 ? [`+${open.length - 3}`] : [])));
+      if (now && now.place === p.id) item.dataset.on = '';
+      rows.push(item);
+    }
+  }
+  $('tree').replaceChildren(...(rows.length ? rows : [el('p', { textContent: 'No projects yet. Press + to add one.' })]));
+}
+
+const fontButton = (text, label, by) => el('button', { textContent: text, title: label, ariaLabel: label, tabIndex: -1, onmousedown: (e) => e.preventDefault(), onclick: () => setFont(fontSize + by) });
+function drawStatus() {
+  const bar = $('status');
+  const p = panes.get(active);
+  if (!p) return bar.replaceChildren(el('span', { className: 'seg1', textContent: 'No terminal open' }));
+  const t = state.tabs.find((x) => x.id === active) || p.tab;
+  const mark = glyph(t);
+  const agent = el('span', { className: 'agent' }, mark, t.agentName || t.name);
+  agent.style.background = mark.style.getPropertyValue('--c');
+  if (agent.style.background.includes('--plain')) agent.style.color = 'var(--bg)'; // the opposite of black or white
+  const away = popped.has(t.id) && !POP;
+  const device = el('span', { className: 'device1' }, deviceIcon(t.device), deviceName(t.device));
+  bar.replaceChildren(agent, device, el('span', { className: 'path' }, icon('folder'), el('span', { textContent: t.path })),
+    ...(p.ready || away ? [] : [el('span', { className: 'lost', textContent: 'Not connected' })]),
+    el('span', { className: 'size', textContent: `${p.term.cols} × ${p.term.rows}` }),
+    el('span', { className: 'font' }, fontButton('A−', 'Smaller text', -1), el('button', { textContent: fontSize, ariaLabel: `Text size ${fontSize}. Reset`, title: 'Reset text size', onclick: () => setFont(FONT.normal) }), fontButton('A+', 'Larger text', 1)));
+}
+
+// The sidebar: docked on a wide screen (remembered), a drawer on a phone.
+const narrow = matchMedia('(max-width: 700px)');
+const side = (on) => $('app').classList.toggle('noside', !on);
+const hideDrawer = () => { if (narrow.matches) side(false); };
+$('toggle').onclick = () => {
+  const on = $('app').classList.contains('noside');
+  side(on);
+  if (!narrow.matches) localStorage.setItem('side', on ? '1' : '0');
+};
+const dock = () => side(!narrow.matches && localStorage.getItem('side') !== '0');
+narrow.addEventListener('change', dock); dock();
+document.addEventListener('pointerdown', (e) => { if (narrow.matches && !e.target.closest('#side, #toggle, dialog')) side(false); });
+
+// ---------- split view: one tab bar, and the terminals side by side. Remembered by each browser; a phone shows one at a time.
+// A layout is a tab id, or { dir: 'row' | 'col', at: where the line is (0 to 1), a, b }.
+let layout = null;
+try { layout = JSON.parse(localStorage.getItem('layout')); } catch { /* start with one terminal */ }
+let cell = active; // the tab whose place the next one takes
+let sizing = false; // a line is being dragged
+const leaves = (n) => (!n ? [] : typeof n === 'string' ? [n] : [...leaves(n.a), ...leaves(n.b)]);
+const relabel = (n, f) => { if (typeof n === 'string') return f(n); if (n) { n.a = relabel(n.a, f); n.b = relabel(n.b, f); } return n; };
+function prune(n, keep) {
+  if (!n || typeof n === 'string') return n && keep(n) ? n : null;
+  n.a = prune(n.a, keep); n.b = prune(n.b, keep);
+  return n.a && n.b ? n : n.a || n.b;
+}
+const shown = () => (POP || narrow.matches ? [active].filter(Boolean) : leaves(layout));
+/** Make the layout fit the open tabs, with the active one in it. */
+function settleLayout() {
+  if (POP) return;
+  layout = prune(layout, (id) => state.tabs.some((t) => t.id === id));
+  const all = leaves(layout);
+  if (active && !all.includes(active)) {
+    const from = all.includes(cell) ? cell : all[0];
+    layout = from ? relabel(layout, (id) => (id === from ? active : id)) : active;
+  }
+  cell = active;
+  localStorage.setItem('layout', JSON.stringify(layout));
+}
+const lines = new Map(); // layout node -> its draggable line
+let cells = []; // { id, x, y, w, h } in fractions of the whole
+function placePanes() {
+  const ids = shown(); const used = new Set(); cells = [];
+  const pc = (v) => `${v * 100}%`;
+  const put = (n, x, y, w, h) => {
+    if (typeof n === 'string') {
+      cells.push({ id: n, x, y, w, h });
+      const root = panes.get(n)?.root;
+      if (root) Object.assign(root.style, { left: pc(x), top: pc(y), width: pc(w), height: pc(h) });
+      return;
+    }
+    const row = n.dir === 'row';
+    if (row) { put(n.a, x, y, w * n.at, h); put(n.b, x + w * n.at, y, w * (1 - n.at), h); }
+    else { put(n.a, x, y, w, h * n.at); put(n.b, x, y + h * n.at, w, h * (1 - n.at)); }
+    used.add(n);
+    let line = lines.get(n);
+    if (!line) {
+      line = el('div', { className: `line ${n.dir}`, tabIndex: 0, role: 'separator', ariaLabel: 'Resize', ariaOrientation: row ? 'vertical' : 'horizontal', title: 'Drag to resize, double-click to even out' });
+      const set = (at) => {
+        const px = row ? line.area.w * $('panes').clientWidth : line.area.h * $('panes').clientHeight;
+        const least = Math.min(0.45, (row ? 140 : 80) / px);
+        n.at = Math.max(least, Math.min(1 - least, at)); placePanes();
+      };
+      const keep = () => localStorage.setItem('layout', JSON.stringify(layout));
+      line.onpointerdown = (e) => pull(e, n.dir, (ev) => {
+        const r = $('panes').getBoundingClientRect();
+        set(row ? ((ev.clientX - r.left) / r.width - line.area.x) / line.area.w : ((ev.clientY - r.top) / r.height - line.area.y) / line.area.h);
+      }, keep);
+      line.ondblclick = () => { set(0.5); keep(); };
+      line.onkeydown = (e) => { const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]; if (by) { e.preventDefault(); set(n.at + by * 0.03); keep(); } };
+      lines.set(n, line); $('panes').append(line);
+    }
+    line.area = { x, y, w, h }; line.ariaValueNow = Math.round(n.at * 100);
+    Object.assign(line.style, row ? { left: pc(x + w * n.at), top: pc(y), height: pc(h) } : { left: pc(x), top: pc(y + h * n.at), width: pc(w) });
+  };
+  if (ids.length) put(ids.length > 1 ? layout : ids[0], 0, 0, 1, 1);
+  for (const [n, line] of lines) if (!used.has(n)) { line.remove(); lines.delete(n); }
+  $('panes').classList.toggle('split', ids.length > 1);
+}
+/** Follow the pointer until it is let go. */
+function pull(e, dir, move, done) {
+  if (e.button) return;
+  e.preventDefault(); sizing = true;
+  document.documentElement.dataset.sizing = dir;
+  const go = (ev) => { if (ev.pointerId === e.pointerId) move(ev); };
+  const stop = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    removeEventListener('pointermove', go); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop);
+    sizing = false; delete document.documentElement.dataset.sizing;
+    done(); for (const id of shown()) panes.get(id)?.resize();
+    if (late) { late = false; render(); } else fitAll();
+  };
+  addEventListener('pointermove', go); addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
+}
+
+/** Where a tab would go if it were let go here: { at: the tab that is there, zone }, or null. */
+function dropSpot(id, x, y) {
+  const r = $('panes').getBoundingClientRect();
+  if (POP || narrow.matches || x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+  const fx = (x - r.left) / r.width; const fy = (y - r.top) / r.height;
+  const c = cells.find((k) => fx >= k.x && fx <= k.x + k.w && fy >= k.y && fy <= k.y + k.h);
+  if (!c) return null;
+  const inX = (fx - c.x) / c.w; const inY = (fy - c.y) / c.h;
+  const room = [c.w * r.width >= 280, c.h * r.height >= 160];
+  const near = [['left', inX, room[0]], ['right', 1 - inX, room[0]], ['top', inY, room[1]], ['bottom', 1 - inY, room[1]]].filter((k) => k[2]).sort((p, q) => p[1] - q[1])[0];
+  const zone = near && near[1] < 0.3 ? near[0] : 'middle';
+  if (c.id === id && (zone === 'middle' || cells.length > 1 || state.tabs.length < 2)) return null;
+  const half = { left: [0, 0, 0.5, 1], right: [0.5, 0, 0.5, 1], top: [0, 0, 1, 0.5], bottom: [0, 0.5, 1, 0.5], middle: [0, 0, 1, 1] }[zone];
+  return { at: c.id, zone, box: { left: c.x + c.w * half[0], top: c.y + c.h * half[1], width: c.w * half[2], height: c.h * half[3] } };
+}
+/** Dragged out of the page: the tab gets its own window. A little past the edge, so moving along the row of tabs never does it. */
+const outside = (x, y) => !POP && !touch && (x < -10 || y < -24 || x > innerWidth + 10 || y > innerHeight + 10);
+const dropping = {
+  over(id, x, y) {
+    const s = dropSpot(id, x, y);
+    $('drop').hidden = !s;
+    if (s) for (const k in s.box) $('drop').style[k] = `${s.box[k] * 100}%`;
+    const r = $('panes').getBoundingClientRect();
+    return outside(x, y) || x > r.left && x < r.right && y > r.top && y < r.bottom; // over the terminals: the row of tabs stays as it is
+  },
+  drop(id, x, y, e) {
+    const s = dropSpot(id, x, y);
+    $('drop').hidden = true;
+    if (outside(x, y)) {
+      const t = state.tabs.find((k) => k.id === id);
+      if (!t) return false;
+      const opened = openWindow(t, 0, { x: Math.round(e.screenX - 80), y: Math.round(e.screenY - 12) });
+      if (leaves(layout).length > 1 && leaves(layout).includes(id)) unsplit(id); else render();
+      if (!opened) popOut(t); // blocked: explains, and asks for a click
+      return true;
+    }
+    if (!s) return false;
+    if (s.zone === 'middle') layout = relabel(layout, (k) => (k === s.at ? id : k === id ? s.at : k));
+    else {
+      let { at } = s;
+      if (at === id) { // the only one shown: its neighbour in the row takes the other half
+        const i = state.tabs.findIndex((t) => t.id === id);
+        at = layout = (state.tabs[i - 1] || state.tabs[i + 1]).id;
+      } else layout = prune(layout, (k) => k !== id);
+      const first = s.zone === 'left' || s.zone === 'top';
+      const node = { dir: s.zone === 'left' || s.zone === 'right' ? 'row' : 'col', at: 0.5, a: first ? id : at, b: first ? at : id };
+      const insert = (n) => { if (typeof n === 'string') return n === at ? node : n; n.a = insert(n.a); n.b = insert(n.b); return n; };
+      layout = insert(layout);
+    }
+    active = cell = id; render(); panes.get(id)?.term.focus();
+    return true;
+  },
+};
+/** Take a terminal out of the split; its tab stays open. */
+function unsplit(id) {
+  layout = prune(layout, (k) => k !== id);
+  if (active === id) active = leaves(layout)[0];
+  cell = active; render(); panes.get(active)?.term.focus();
+}
+/** The line of text above each terminal in a split. Drag it to move the terminal. */
+function drawHead(p, t) {
+  p.head.replaceChildren(tabGlyph(t), el('span', { className: 'name', textContent: t.name }), el('button', { innerHTML: CROSS, title: 'Take out of the split (the tab stays open)', ariaLabel: `Take ${t.name} out of the split`, onclick: () => unsplit(t.id) }));
+  p.head.onpointerdown = (e) => {
+    if (e.button || e.target.closest('button')) return;
+    e.preventDefault();
+    let chip = null;
+    const go = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      if (!chip && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 6) return;
+      if (!chip) { chip = el('div', { className: 'chip' }, glyph(t), t.name); document.body.append(chip); lifted = chip; document.documentElement.dataset.sizing = 'move'; }
+      chip.style.translate = `${ev.clientX + 10}px ${ev.clientY + 10}px`;
+      dropping.over(t.id, ev.clientX, ev.clientY);
+    };
+    const stop = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      removeEventListener('pointermove', go); removeEventListener('pointerup', stop); removeEventListener('pointercancel', stop);
+      if (!chip) return;
+      chip.remove(); lifted = null; delete document.documentElement.dataset.sizing; $('drop').hidden = true;
+      if (ev.type === 'pointerup' && dropping.drop(t.id, ev.clientX, ev.clientY, ev)) late = false;
+      else if (late) { late = false; render(); }
+    };
+    addEventListener('pointermove', go); addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
+  };
+}
+
+// The sidebar's edge: drag it to any width, or far to the left to hide the sidebar.
+const SIDE = 232;
+function setSide(w) {
+  w = Math.round(Math.max(170, Math.min(480, innerWidth - 320, w)));
+  $('app').style.setProperty('--sidew', `${w}px`); $('sideGrip').ariaValueNow = w;
+  return w;
+}
+let sideWidth = setSide(Number(localStorage.getItem('sideWidth')) || SIDE);
+const keepSide = () => { localStorage.setItem('sideWidth', sideWidth); localStorage.setItem('side', $('app').classList.contains('noside') ? '0' : '1'); };
+$('sideGrip').onpointerdown = (e) => pull(e, 'row', (ev) => { side(ev.clientX > 90); if (ev.clientX > 90) sideWidth = setSide(ev.clientX); }, keepSide);
+$('sideGrip').ondblclick = () => { sideWidth = setSide(SIDE); keepSide(); };
+$('sideGrip').onkeydown = (e) => { const by = { ArrowLeft: -16, ArrowRight: 16 }[e.key]; if (by) { e.preventDefault(); sideWidth = setSide(sideWidth + by); keepSide(); } };
+narrow.addEventListener('change', () => render());
+
+/** The last session in a project: its newest open tab, else the last conversation of the agent used there last. */
+async function continueProject(p) {
+  const last = state.tabs.findLast((t) => t.place === p.id);
+  if (last) return show(last.id);
+  try { await openTab(p.id, { id: p.last }, true); } catch (e) { choose(p.device, p.id); openMenu(); $('menuErr').textContent = e.message; }
+}
+
+let late = false; // something changed while a tab was in the user's hand
+function render() {
+  if (lifted || sizing) { late = true; return; }
+  for (const [id, p] of panes) if (!state.tabs.some((t) => t.id === id)) { p.dispose(); panes.delete(id); }
+  if (POP && !state.tabs.some((t) => t.id === POP)) return window.close(); // its tab was closed
+  if (!state.tabs.some((t) => t.id === active)) active = leaves(prune(layout, (id) => state.tabs.some((t) => t.id === id)))[0] || state.tabs.at(-1)?.id || '';
+  settleLayout();
+  if (!POP) localStorage.setItem('tab', active);
+  $('pop').hidden = !active;
+  const visible = shown();
+  reflow($('tabs'), () => { $('tabs').replaceChildren(...state.tabs.map((t) => {
+    const tab = el('div', { className: 'tab', title: where(t) },
+      el('button', { className: 'pick', onclick: () => show(t.id) }, tabGlyph(t), el('span', { className: 'name', textContent: t.name })),
+      el('button', { className: 'x', innerHTML: CROSS, ariaLabel: `Close ${t.name}`, onclick: () => closeTab(t) }));
+    tab.onauxclick = (e) => { if (e.button === 1) closeTab(t); };
+    tab.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };
+    tab.querySelector('.pick').ariaLabel = `${t.name}, on ${deviceName(t.device)}`; // on a phone only the icon shows, with the project's letters and the number of a "termy 2"
+    const project = state.projects.find((p) => p.id === t.place)?.name;
+    const n = / (\d{1,3})$/.exec(project && t.name.startsWith(project) ? t.name.slice(project.length) : t.name)?.[1] || '';
+    if (project || n) tab.querySelector('.glyph').dataset.n = (project ? projectLetters(project) : '') + n;
+    tab.dataset.id = t.id;
+    addLight(tab);
+    if (visible.length > 1 && visible.includes(t.id)) tab.dataset.shown = '';
+    if (t.id === active) { tab.dataset.on = ''; tab.querySelector('.pick').ariaCurrent = 'page'; }
+    return tab;
+  })); overlap(); });
+  const now = state.tabs.find((t) => t.id === active);
+  for (const id of visible) {
+    const t = state.tabs.find((x) => x.id === id);
+    if (!panes.has(id)) panes.set(id, new Pane(t));
+    if (visible.length > 1) drawHead(panes.get(id), t);
+  }
+  for (const [id, p] of panes) { p.root.toggleAttribute('data-on', visible.includes(id)); p.root.toggleAttribute('data-active', id === active); }
+  placePanes();
+  drawTree(now); drawStatus(); drawAll(now); drawWork();
+  document.title = POP ? `${now.name} · Termy` : now ? now.name : 'Termy'; // extras/kwin looks for this title
+  $('tabs').querySelector('[data-on]')?.scrollIntoView({ block: 'nearest', inline: narrow.matches ? 'center' : 'nearest' });
+}
+
+/** On a phone the tabs lie over each other, further when there are more of them, but the icon and its letters always stay in sight. Then the row scrolls. */
+function overlap() {
+  const box = $('tabs'); const all = [...box.children];
+  for (const x of all) x.style.marginLeft = '';
+  if (!narrow.matches || all.length < 2) return;
+  const wide = all.map((x) => x.offsetWidth); const on = all.findIndex((x) => x.dataset.on !== undefined);
+  const covered = all.map((x, i) => i).filter((i) => i !== on && i < all.length - 1);
+  const free = box.clientWidth - 8 - wide.reduce((w, x, i) => w + (covered.includes(i) ? 0 : x), 0);
+  const fair = Math.floor(free / Math.max(1, covered.length));
+  const seen = all.map((x) => Math.max(fair, 37, Math.ceil(x.querySelector('.glyph').getBoundingClientRect().right - x.getBoundingClientRect().left) + 5)); // how much of a covered tab still shows
+  all.forEach((x, i) => { if (i) x.style.marginLeft = `${-(i - 1 === on ? 8 : Math.max(i - 2 === on ? 4 : 8, wide[i - 1] - seen[i - 1]))}px`; });
+}
+addEventListener('resize', overlap);
+
+// Terminals that are working: their tabs are lit from behind.
+let work = new Set();
+function addLight(x) {
+  x.prepend(el('i', { className: 'work' }));
+  x.style.setProperty('--glow', x.querySelector('.glyph').style.getPropertyValue('--c') || 'var(--accent)');
+  // Every tab has its own pace and place in the movement, taken from its id. Counted from the page's clock, so a redraw doesn't make it jump.
+  const n = parseInt(x.dataset.id.slice(0, 6), 16);
+  x.style.setProperty('--pace', `${2.2 + (n % 19) / 10}s`); x.style.setProperty('--pace2', `${3.1 + (n % 23) / 10}s`);
+  x.style.setProperty('--since', `${-(performance.now() / 1000 + (n % 97) / 10).toFixed(2)}s`);
+}
+const litAt = new Map(); // tab id -> when its light came on: it fades in once, and a redraw carries on from there
+function drawWork() {
+  for (const id of work) if (!litAt.has(id)) litAt.set(id, performance.now());
+  for (const id of litAt.keys()) if (!work.has(id)) litAt.delete(id);
+  for (const x of document.querySelectorAll('#tabs [data-id], #tabList [data-id]')) {
+    const on = work.has(x.dataset.id);
+    if (on && !x.hasAttribute('data-work')) x.style.setProperty('--lit', `${Math.round(litAt.get(x.dataset.id) - performance.now())}ms`);
+    x.toggleAttribute('data-work', on); x.querySelector('.pick, .open').ariaDescription = on ? 'Working' : '';
+  }
+}
+async function askWork() {
+  if (document.hidden || !state.tabs.length) return;
+  try { work = new Set((await api('GET', 'working')).tabs); drawWork(); } catch { /* the next one will do */ }
+}
+if (!POP) { setInterval(askWork, 2000); document.addEventListener('visibilitychange', askWork); }
+
+/** The button with the number of open tabs, and the list it opens. */
+function drawAll(now) {
+  const n = state.tabs.length;
+  $('all').lastChild.textContent = n;
+  $('all').ariaLabel = `${now ? `${now.name}. ` : ''}Show all ${n} open tabs`;
+  fitAll();
+  reflow($('tabList'), () => $('tabList').replaceChildren(...state.tabs.map((t) => {
+    const row = el('div', { className: 'project' }, glyph(t),
+      el('button', { className: 'open', onclick: () => { $('switcher').close(); show(t.id); } }, t.name, el('span', { textContent: `${deviceName(t.device)} · ${t.path}` })),
+      el('button', { className: 'x', innerHTML: CROSS, ariaLabel: `Close ${t.name}`, onclick: () => closeTab(t) }));
+    row.dataset.id = t.id;
+    if (t.id === active) { row.dataset.on = ''; row.querySelector('.open').ariaCurrent = 'page'; }
+    addLight(row);
+    return row;
+  })));
+}
+/** Saves a new order; called with no id when an item was put back where it was. */
+const mover = (what, draw) => async (id, before) => {
+  if (id) {
+    const list = state[what]; const item = list.find((x) => x.id === id);
+    if (item) {
+      const rest = list.filter((x) => x !== item); const at = rest.findIndex((x) => x.id === before);
+      rest.splice(at < 0 ? rest.length : at, 0, item); state[what] = rest; late = true;
+    }
+  }
+  if (late) { late = false; draw(); }
+  if (!id) return;
+  loading++; // an answer already on its way has the old order
+  try { await api('POST', `${what}/${id}/move`, { before }); } catch { /* the next refresh shows the real order */ }
+  load().catch(() => {});
+};
+sortable($('tabs'), mover('tabs', () => render()), dropping);
+sortable($('tabList'), mover('tabs', () => render()));
+function fitAll() {
+  $('all').hidden = true; // measure the tabs without it
+  $('all').hidden = !state.tabs.length || (!narrow.matches && $('tabs').scrollWidth <= $('tabs').clientWidth);
+}
+addEventListener('resize', fitAll);
+$('all').onclick = () => { $('switcher').showModal(); $('tabList').querySelector('[data-on]')?.scrollIntoView({ block: 'nearest' }); };
+$('switcherClose').onclick = () => $('switcher').close();
+$('switcherNew').onclick = () => { $('switcher').close(); openMenu(); };
+
+function show(id) {
+  active = id; render();
+  const t = inWindows() && state.tabs.find((x) => x.id === id);
+  if (t) { popOut(t); return; }
+  const p = panes.get(id);
+  if (p) { p.resize(); p.front(); if (!touch || keysShown()) p.term.focus(); } // on a phone, don't open the keyboard just to look at a tab
+}
+
+let loading = 0;
+async function load() {
+  const n = ++loading;
+  const next = await api('GET', 'state');
+  if (n !== loading) return; // something newer happened meanwhile
+  const same = JSON.stringify(next) === JSON.stringify(state);
+  state = next;
+  if (!same) render();
+}
+
+function ask(text, yes) {
+  $('askText').textContent = text; $('askYes').textContent = yes;
+  $('ask').returnValue = ''; $('ask').showModal();
+  return new Promise((done) => { $('ask').onclose = () => done($('ask').returnValue === 'yes'); });
+}
+$('askYes').onclick = () => $('ask').close('yes');
+$('askNo').onclick = () => $('ask').close();
+
+async function closeTab(t) {
+  const going = (on) => { for (const x of document.querySelectorAll(`[data-id="${t.id}"]`)) x.toggleAttribute('data-going', on); };
+  going(true);
+  try { await api('DELETE', `tabs/${t.id}`); }
+  catch (e) {
+    if (e.status === 409) {
+      if (!await ask(e.message, 'Close tab')) return going(false);
+      try { await api('DELETE', `tabs/${t.id}?force=1`); } catch (e2) { await ask(e2.message, 'OK'); }
+    } else if (e.status !== 404) { going(false); await ask(e.message, 'OK'); return; }
+  }
+  if (active === t.id) { layout = prune(layout, (id) => id !== t.id); const i = state.tabs.findIndex((x) => x.id === t.id); active = leaves(layout)[0] || (state.tabs[i - 1] || state.tabs[i + 1])?.id || ''; }
+  await load();
+  if (!state.tabs.length) { $('switcher').close(); openMenu(); }
+}
+
+// ---------- projects
+// A new tab is a device, a folder on it (its home folder or a project's) and what to open there.
+let homeDevice = localStorage.getItem('homeDevice') || '';
+let placeId = localStorage.getItem('place') || ''; // the chosen project, '' for the home folder
+function choose(deviceId, projectId = '') {
+  homeDevice = deviceId; placeId = projectId;
+  localStorage.setItem('homeDevice', deviceId); localStorage.setItem('place', projectId);
+}
+const agents = new Map(); // device id -> its agents
+
+const lastTab = (place, a) => state.tabs.findLast((t) => t.place === place && t.agent === a.id);
+
+function agentRow(place, a) {
+  const about = a.group ? `${a.group} ${a.group === 'Hermes' ? 'profile' : 'agent'}` : a.id === 'hermes' ? 'Default profile'
+    : a.device && a.command !== a.name ? a.command : ''; // the user's own command
+  const custom = !!a.device; // added by the user
+  return el('div', { className: 'project' }, glyph(a),
+    el('button', { className: 'open', onclick: (e) => openAgent(place, a, e.currentTarget) }, a.name, ...(about ? [el('span', { textContent: about })] : [])),
+    ...(lastTab(place, a) || a.resumes ? [el('button', { className: 'btn cont', textContent: 'Continue', ariaLabel: `Continue ${a.name}`, onclick: (e) => openAgent(place, a, e.currentTarget, true) })] : []),
+    ...(custom ? [el('button', { className: 'edit', textContent: 'Remove', ariaLabel: `Remove ${a.name}`, onclick: () => removeAgent(a) })] : []));
+}
+
+function chips(box, list, on, pick, mark) {
+  reflow(box, () => box.replaceChildren(...list.map((x) => {
+    const b = el('button', { ariaPressed: String(x.id === on), onclick: () => pick(x) }, mark(x), x.name);
+    if (x.id) b.dataset.id = x.id;
+    return b;
+  })));
+}
+
+const addChip = (text, label, onclick) => el('button', { className: 'new', textContent: text, ariaLabel: label, onclick });
+
+async function drawMenu() {
+  if (!state.devices.some((d) => d.id === homeDevice)) homeDevice = state.devices[0]?.id || '';
+  const deviceId = homeDevice;
+  const here = state.devices.find((d) => d.id === deviceId);
+  const project = state.projects.find((p) => p.id === placeId && p.device === deviceId);
+  if (!project) placeId = '';
+  chips($('devices'), state.devices, deviceId, (d) => { choose(d.id); redraw(); }, (d) => deviceIcon(d.id));
+  $('devices').append(addChip('+ Device', 'Add device', () => openDevicer(state.devices.find((d) => !d.container)?.id)));
+  $('deviceNote').hidden = !here?.added;
+  $('deviceNote').firstChild.textContent = here?.container ? `Container on ${here.on}` : 'Added by you';
+  chips($('places'), [{ id: '', name: 'Home folder' }, ...state.projects.filter((p) => p.device === deviceId)], placeId, (p) => { choose(deviceId, p.id); redraw(); }, (p) => icon(p.id ? 'folder' : 'home'));
+  $('places').append(addChip('+ Project', 'New project', () => edit(null)));
+  $('placeNote').hidden = !project;
+  $('placeNote').firstChild.textContent = project?.path || '';
+  const place = placeId || `home:${deviceId}`;
+  const current = () => place === (placeId || `home:${homeDevice}`);
+  if (!deviceId) return $('projects').replaceChildren();
+  const list = () => {
+    $('projects').replaceChildren(...agents.get(deviceId).map((a) => agentRow(place, a)), el('button', { className: 'newrow', onclick: newCommand }, el('span', { className: 'plus', textContent: '+' }), 'New command'));
+  };
+  if (agents.has(deviceId)) list(); else $('projects').replaceChildren(el('p', { textContent: `Looking for agents on ${deviceName(deviceId)}…` }));
+  const before = JSON.stringify(agents.get(deviceId));
+  try { agents.set(deviceId, await api('GET', `agents/${deviceId}`)); }
+  catch (e) { if (current()) $('projects').replaceChildren(el('p', { textContent: e.message })); return; }
+  if (current() && before !== JSON.stringify(agents.get(deviceId))) list();
+}
+const redraw = () => { $('menuErr').textContent = ''; drawMenu(); };
+sortable($('places'), mover('projects', () => { render(); drawMenu(); }));
+function openMenu() { redraw(); if (!$('menu').open) $('menu').showModal(); }
+
+/** A new session, or with `resume` the last one: its open tab, else the agent's last conversation in that folder. */
+async function openTab(place, a, resume = false) {
+  if (resume) {
+    await load(); // it may have been closed on another device
+    const last = lastTab(place, a);
+    if (last) return show(last.id);
+  }
+  const size = panes.get(active)?.term || { cols: 120, rows: 32 };
+  const t = await api('POST', 'tabs', { place, agent: a.id, cols: size.cols, rows: size.rows, continue: resume });
+  active = t.id; await load(); show(t.id);
+}
+async function openAgent(place, a, btn, resume) {
+  $('menuErr').textContent = ''; btn.disabled = true;
+  try { await openTab(place, a, resume); $('menu').close(); panes.get(active)?.term.focus(); }
+  catch (e) { $('menuErr').textContent = e.message; btn.disabled = false; }
+}
+async function removeAgent(a) {
+  if (!await ask(`Remove ${a.name} from this list? Its open tabs stay open.`, 'Remove')) return;
+  try { await api('DELETE', `agents/${a.id}`); } catch (e) { $('menuErr').textContent = e.message; }
+  drawMenu();
+}
+
+// ---------- adding agents and devices
+let adderDevice = '';
+function newCommand() {
+  adderDevice = homeDevice;
+  $('adder').querySelector('form').reset(); $('adderErr').textContent = '';
+  $('adderOn').textContent = `It joins the list for ${deviceName(adderDevice)}.`;
+  $('menu').close(); $('adder').showModal();
+}
+$('adderBack').onclick = () => { $('adder').close(); openMenu(); };
+$('adder').querySelector('form').onsubmit = async (e) => {
+  e.preventDefault(); $('adderErr').textContent = '';
+  const f = Object.fromEntries(new FormData(e.target));
+  try { await api('POST', 'agents', { ...f, device: adderDevice }); $('adder').close(); openMenu(); }
+  catch (err) { $('adderErr').textContent = err.message; }
+};
+
+async function addDevice(body) {
+  const d = await api('POST', 'devices', body);
+  choose(d.id);
+  await load(); $('devicer').close(); openMenu();
+}
+let host = '';
+async function openDevicer(id) {
+  host = id; $('devicerErr').textContent = '';
+  if (!$('devicer').open) { $('devicer').querySelector('form').reset(); $('menu').close(); $('devicer').showModal(); }
+  chips($('hosts'), state.devices.filter((d) => !d.container), id, (d) => openDevicer(d.id), (d) => deviceIcon(d.id));
+  $('containers').replaceChildren(el('p', { textContent: 'Looking for running containers…' }));
+  let rows;
+  try {
+    const all = await api('GET', `containers/${id}`);
+    rows = all.map((f) => {
+      const b = el('button', { className: 'btn cont', textContent: f.added ? 'Added' : 'Add', disabled: f.added, ariaLabel: `Add ${f.container}` });
+      b.onclick = async () => { b.disabled = true; try { await addDevice({ on: id, container: f.container }); } catch (e) { $('devicerErr').textContent = e.message; b.disabled = false; } };
+      return el('div', { className: 'project' }, icon('container'), el('div', { className: 'in' }, f.container, el('span', { textContent: f.agents.join(', ') || 'No agents found' })), b);
+    });
+    const rest = rows.slice(all.filter((f) => f.agents.length).length);
+    if (rest.length) {
+      for (const r of rest) r.hidden = true;
+      rows.push(el('button', { className: 'btn', textContent: `Show ${rest.length} without agents`, onclick: (e) => { for (const r of rest) r.hidden = false; e.currentTarget.remove(); } }));
+    }
+    if (!rows.length) rows = [el('p', { textContent: `No containers are running on ${deviceName(id)}.` })];
+  } catch (e) { rows = [el('p', { textContent: e.message })]; }
+  if (host === id) $('containers').replaceChildren(...rows);
+}
+$('devicerBack').onclick = () => { $('devicer').close(); openMenu(); };
+$('devicer').querySelector('form').onsubmit = async (e) => {
+  e.preventDefault(); $('devicerErr').textContent = ''; e.submitter.disabled = true;
+  try { await addDevice(Object.fromEntries(new FormData(e.target))); } catch (err) { $('devicerErr').textContent = err.message; }
+  e.submitter.disabled = false;
+};
+async function removeDevice(d) {
+  if (!await ask(`Remove ${d.name} from Termy? Nothing on it is changed.`, 'Remove')) return;
+  try { await api('DELETE', `devices/${d.id}`); await load(); redraw(); } catch (e) { $('menuErr').textContent = e.message; }
+}
+
+// On a phone the dialogs are sheets: tap outside to close, or drag one down from anywhere. What is scrolled inside goes back to its top first.
+for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('ask')]) {
+  const head = d.querySelector('h2'); // the question has none
+  let g = null; // the drag: where it started, and how far down it is
+  d.addEventListener('click', (e) => { if (e.target === d && (d === $('menu') || d === $('switcher') || d === $('settings') || d === $('installer'))) d.close(); });
+  const start = (x, y) => { g = { x, y, down: 0, on: false, trail: [[performance.now(), 0]] }; };
+  const move = (y) => {
+    const down = g.down = Math.max(0, y - g.y);
+    g.trail.push([performance.now(), down]);
+    d.style.translate = `0 ${down}px`;
+  };
+  const end = (ok) => {
+    const { on, down, trail } = g; g = null;
+    if (!on) return;
+    const now = performance.now(); const [at, from] = trail.find(([t]) => now - t < 120) || [now, down]; // its speed in the last moment
+    const speed = (down - from) / Math.max(16, now - at);
+    const close = ok && (down > Math.min(90, d.offsetHeight * 0.35) || (down > 24 && speed > 0.4)); // far enough, or a flick
+    const to = close ? `0 ${d.offsetHeight}px` : '0 0';
+    d.style.translate = to;
+    d.animate({ translate: [`0 ${down}px`, to] }, { duration: calm.matches ? 0 : 180, easing: 'ease-out' }).onfinish = () => { d.style.translate = ''; if (close) d.close(); };
+  };
+  const scrolled = (x) => { for (; x && d.contains(x); x = x.parentElement) if (x.scrollTop > 0) return true; return false; };
+  d.addEventListener('touchstart', (e) => {
+    if (g?.on) return end(false); // a second finger
+    g = null;
+    if (narrow.matches && e.touches.length === 1 && e.target !== d) start(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+  d.addEventListener('touchmove', (e) => {
+    if (!g) return;
+    if (lifted) return g.on ? end(false) : (g = null); // this finger is moving a tab in the list
+    const { clientX: x, clientY: y } = e.touches[0];
+    if (!g.on) {
+      if (Math.hypot(x - g.x, y - g.y) < 4) return;
+      if (y - g.y <= Math.abs(x - g.x) || !e.cancelable || (!head?.contains(e.target) && scrolled(e.target))) { g = null; return; }
+      g.on = true;
+    }
+    e.preventDefault(); move(y);
+  }, { passive: false });
+  d.addEventListener('touchend', () => { if (g) end(true); }); d.addEventListener('touchcancel', () => { if (g) end(false); });
+  // In a narrow window on a computer: the title, with the mouse.
+  if (!head) continue;
+  head.onpointerdown = (e) => { if (narrow.matches && e.pointerType === 'mouse') { start(e.clientX, e.clientY); g.on = true; head.setPointerCapture(e.pointerId); } };
+  head.onpointermove = (e) => { if (g?.on && e.pointerType === 'mouse') move(e.clientY); };
+  head.onpointerup = head.onpointercancel = (e) => { if (g?.on && e.pointerType === 'mouse') end(e.type === 'pointerup'); };
+}
+
+let editing = null;
+let fromSide = false; // opened from the sidebar, so don't go back to the menu
+const back = () => { $('editor').close(); if (!fromSide) openMenu(); };
+function edit(p, sidebar = false) {
+  editing = p; fromSide = sidebar; hideDrawer();
+  const f = $('editor').querySelector('form');
+  $('editorTitle').textContent = p ? `Edit ${p.name}` : 'New project';
+  $('remove').hidden = !p; $('editorErr').textContent = '';
+  f.device.replaceChildren(...state.devices.map((d) => el('option', { value: d.id, textContent: d.name })));
+  f.reset(); f.device.value = homeDevice || state.devices[0]?.id;
+  if (p) for (const k of ['name', 'device', 'path']) f.elements[k].value = p[k];
+  $('menu').close(); $('editor').showModal();
+  seen = new Map();
+  enter(f.path.value || '~');
+}
+
+// The folder browser in the project form. The list follows the typed path: the part after the last / narrows it.
+// Going into a folder chooses it, and the line below the list always says which folder that is.
+let browsing = 0;
+let seen = new Map(); // folders already listed while the form is open: device + path -> listing
+let mark = -1; // the row Enter and Tab pick
+const form = $('editor').querySelector('form');
+const join = (dir, name) => `${dir.replace(/\/$/, '')}/${name}`;
+const bare = (dir) => dir.trim().replace(/(.)\/+$/, '$1');
+async function listing(dir) {
+  const key = `${form.device.value} ${dir}`;
+  if (!seen.has(key)) {
+    const got = api('GET', `folders/${form.device.value}?path=${encodeURIComponent(dir)}`);
+    seen.set(key, got); got.catch(() => seen.delete(key));
+  }
+  return seen.get(key);
+}
+const row = (cls, name, text, go) => el('button', { type: 'button', className: cls, onclick: go }, icon(name), el('span', {}, ...[text].flat()));
+function opensIn(dir, problem) {
+  const on = deviceName(form.device.value);
+  $('where').className = problem ? 'no' : '';
+  $('where').replaceChildren(...(problem ? [problem] : ['Opens in ', el('b', { textContent: dir }), ` on ${on}`]));
+  form.elements.name.placeholder = dir ? bare(dir).split('/').pop().replace(/^~?$/, 'Home') : '';
+}
+/** Go into a folder. The / at the end lets typing continue from there. */
+async function enter(dir) {
+  const n = ++browsing;
+  let r;
+  try { r = await listing(dir); } catch (e) { if (n === browsing) lost(dir, e.message); return; }
+  if (n !== browsing) return;
+  form.path.value = r.path.replace(/\/?$/, '/');
+  draw(r, '', r.path);
+}
+function lost(dir, message) {
+  mark = -1; opensIn('', message);
+  $('folders').replaceChildren(row('', 'home', 'Go to the home folder', () => enter('~')));
+}
+/** Show what fits the typed text, without touching the text. */
+async function follow() {
+  const n = ++browsing;
+  let typed = form.path.value.trim();
+  if (!/^(~($|\/)|\/)/.test(typed)) typed = `~/${typed}`;
+  const cut = typed.lastIndexOf('/');
+  const dir = cut < 0 ? typed : typed.slice(0, cut) || '/'; const part = cut < 0 ? '' : typed.slice(cut + 1);
+  if (!seen.has(`${form.device.value} ${dir}`)) await new Promise((ok) => setTimeout(ok, 250)); // still typing
+  if (n !== browsing) return;
+  try {
+    const r = await listing(dir);
+    const exact = part && r.folders.includes(part);
+    const only = exact && !r.folders.some((x) => x !== part && x.toLowerCase().startsWith(part.toLowerCase()));
+    const inside = only && await listing(join(r.path, part));
+    if (n !== browsing) return;
+    if (inside) draw(inside, '', inside.path);
+    else draw(r, part, exact ? join(r.path, part) : part ? '' : r.path);
+  } catch (e) { if (n === browsing) lost(dir, e.message); }
+}
+function draw(r, part, chosen) {
+  const low = part.toLowerCase(); const box = $('folders');
+  const hit = (x) => x.toLowerCase().indexOf(low);
+  const fits = r.folders.filter((x) => hit(x) >= 0);
+  if (part) fits.sort((a, b) => (hit(a) > 0) - (hit(b) > 0) || a.length - b.length); // those that start with it first
+  const into = (x) => {
+    const at = hit(x);
+    return row('in', 'folder', part ? [x.slice(0, at), el('b', { textContent: x.slice(at, at + part.length) }), x.slice(at + part.length)] : x, () => enter(join(r.path, x)));
+  };
+  const hidden = part ? [] : fits.filter((x) => x.startsWith('.')); const shown = part ? fits : fits.filter((x) => !x.startsWith('.'));
+  const head = el('div', { className: 'head' }, el('span', { textContent: part ? `In ${r.path}, matching “${part}”` : `Inside ${r.path}` }),
+    ...(r.parent ? [el('button', { type: 'button', ariaLabel: `Up to ${r.parent}`, title: `Up to ${r.parent}`, onclick: () => enter(r.parent) }, icon('up'), 'Up')] : []));
+  box.replaceChildren(head, ...(shown.length ? shown.map(into) : [el('p', { textContent: part ? 'Nothing here matches.' : 'No folders in here.' })]));
+  if (hidden.length) {
+    const more = el('button', { type: 'button', className: 'more', textContent: `Show ${hidden.length} hidden`, onclick: () => more.replaceWith(...hidden.map(into)) });
+    box.append(more);
+  }
+  box.scrollTop = 0;
+  point(part && shown.length ? 0 : -1);
+  opensIn(chosen, chosen ? '' : shown.length ? `No folder called “${part}”. Pick one above.` : `There is no folder “${part}” in ${r.path}.`);
+}
+function point(i) {
+  const all = [...$('folders').querySelectorAll('.in')];
+  mark = all.length ? Math.min(i, all.length - 1) : -1;
+  all.forEach((b, k) => b.toggleAttribute('data-on', k === mark));
+  all[mark]?.scrollIntoView({ block: 'nearest' });
+}
+form.device.onchange = () => enter('~');
+form.path.oninput = follow;
+form.path.onkeydown = (e) => {
+  if (e.isComposing) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); point(Math.max(0, mark + (e.key === 'ArrowDown' ? 1 : -1))); return; }
+  if ((e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) && mark >= 0) { e.preventDefault(); $('folders').querySelectorAll('.in')[mark].click(); }
+};
+$('editor').querySelector('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const b = e.submitter; b.disabled = true; $('editorErr').textContent = '';
+  try {
+    const body = Object.fromEntries(new FormData(e.target));
+    body.path = bare(body.path);
+    body.name = body.name.trim() || (body.path.replace(/\/+$/, '').split('/').pop().replace(/^~?$/, 'Home')).slice(0, 40);
+    const saved = await api(editing ? 'PUT' : 'POST', 'projects' + (editing ? `/${editing.id}` : ''), body);
+    choose(saved.device, saved.id);
+    await load(); back();
+  } catch (err) { $('editorErr').textContent = err.message; }
+  b.disabled = false;
+};
+$('remove').onclick = async () => {
+  if (!await ask(`Delete the project ${editing.name}? Its open tabs stay open.`, 'Delete')) return;
+  try { await api('DELETE', `projects/${editing.id}`); await load(); back(); }
+  catch (e) { $('editorErr').textContent = e.message; }
+};
+$('cancelEdit').onclick = back;
+$('cancelMenu').onclick = () => $('menu').close();
+$('editPlace').onclick = () => edit(state.projects.find((p) => p.id === placeId));
+$('removeDevice').onclick = () => removeDevice(state.devices.find((d) => d.id === homeDevice));
+$('newSide').onclick = () => edit(null, true);
+$('add').onclick = openMenu;
+for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer')]) d.addEventListener('close', () => { if (!document.querySelector('dialog[open]') && !touch) panes.get(active)?.term.focus(); });
+
+// ---------- the keys a phone keyboard doesn't have, right above it
+const CURSOR = { Up: 'A', Down: 'B', Right: 'C', Left: 'D', End: 'F', Home: 'H' };
+// The layout is JuiceSSH's: two rows, with / | - sharing the width of two keys. 'empty' is a place the user keeps free.
+const KEYS = [
+  ['ESC', '\x1b', 'Escape'], ['/'], ['|'], ['-'], ['HOME', 'Home'], ['↑', 'Up'], ['END', 'End'], ['PGUP', '\x1b[5~', 'Page up'], ['', 'empty'], ['FN', 'fn', 'More keys'],
+  ['TAB', '\t', 'Tab'], ['CTRL', 'ctrl', 'Control'], ['ALT', 'alt', 'Alt'], ['←', 'Left'], ['↓', 'Down'], ['→', 'Right'], ['PGDN', '\x1b[6~', 'Page down'], ['⏎', '\r', 'Enter'], ['⌨', 'keyboard', 'Show or hide the keyboard'],
+];
+// Shown by FN, in one row that scrolls sideways: what AI tools use first, then F1 to F12.
+const MORE_KEYS = [
+  ['A−', 'smaller', 'Smaller text'], ['A+', 'larger', 'Larger text'],
+  ['⇧TAB', '\x1b[Z', 'Shift Tab'], ['^C', '\x03'], ['NEW LINE', '\n', 'New line'], ['@'], ['!'], ['\\', '\\', 'Backslash'], ['~'],
+  ['ESC ESC', '\x1b\x1b', 'Escape twice'], ['^O', '\x0f'], ['^R', '\x12'], ['^T', '\x14'], ['^B', '\x02'], ['^X', '\x18'], ['^P', '\x10'], ['^D', '\x04'],
+  ...['OP', 'OQ', 'OR', 'OS', '[15~', '[17~', '[18~', '[19~', '[20~', '[21~', '[23~', '[24~'].map((c, i) => [`F${i + 1}`, '\x1b' + c]),
+].map(([label, code = label, name]) => [label, code, name || (/^\^[A-Z]$/.test(label) ? `Control ${label[1]}` : label)]);
+const KEYBOARD = '<svg viewBox="0 0 24 24"><rect x="2.500" y="6" width="19" height="12" rx="1.500"/><path d="M6 9.500h.1M9 9.500h.1M12 9.500h.1M15 9.500h.1M18 9.500h.1M6 12h.1M9 12h.1M12 12h.1M15 12h.1M18 12h.1M8.500 15h7"/></svg>';
+// The page gets shorter while the keyboard is open.
+let tallest = innerHeight;
+addEventListener('resize', () => { tallest = Math.max(tallest, innerHeight); });
+matchMedia('(orientation: portrait)').addEventListener('change', () => { tallest = innerHeight; });
+function toggleKeyboard() {
+  const t = panes.get(active)?.term;
+  if (!t) return;
+  const open = (window.visualViewport?.height ?? innerHeight) < tallest - 120;
+  t.blur(); // also needed before opening: the terminal may still have focus after the keyboard was dismissed
+  if (!open) t.focus();
+}
+const ARROWS = { Up: 'M12 19V5M5.5 11.500L12 5l6.500 6.500', Down: 'M12 5v14M5.500 12.500L12 19l6.500-6.500', Left: 'M19 12H5M11.500 5.500L5 12l6.500 6.500', Right: 'M5 12h14M12.500 5.500L19 12l-6.500 6.500' };
+function release() { held.ctrl = held.alt = false; drawHeld(); }
+function drawHeld() { for (const k of ['ctrl', 'alt']) $(`key-${k}`).ariaPressed = String(held[k]); }
+function press(code) {
+  const p = panes.get(active);
+  if (!p) return;
+  if (!CURSOR[code]) { if (code.length === 1 && code >= ' ') p.type(code); else { p.send(code); release(); } return; }
+  const mod = 1 + (held.alt ? 2 : 0) + (held.ctrl ? 4 : 0);
+  p.send(mod > 1 ? `\x1b[1;${mod}${CURSOR[code]}` : (p.term.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[') + CURSOR[code]);
+  release();
+}
+const moreRow = el('div', { id: 'moreKeys' });
+$('keys').append(moreRow);
+for (const [label, code = label, name] of [...MORE_KEYS, ...KEYS]) {
+  if (code === 'empty') { $('keys').append(el('span')); continue; }
+  const b = el('button', { textContent: label, ariaLabel: name || (CURSOR[code] ? code : label), tabIndex: -1 });
+  if (['/', '|', '-'].includes(label)) b.className = 'third';
+  if (ARROWS[code]) { b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${ARROWS[code]}"/></svg>`; }
+  if (code === '\r') b.className = 'slim';
+  if (code === '\r') b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M19 6v6.500H5.500M10 8l-4.500 4.500L10 17"/></svg>';
+  b.onmousedown = (e) => e.preventDefault(); // keep the keyboard open
+  if (code === 'fn') { b.id = 'fn'; b.onclick = () => { showMore(moreRow.hidden); localStorage.setItem('moreKeys', moreRow.hidden ? '0' : '1'); }; }
+  else if (code === 'smaller' || code === 'larger') b.onclick = () => setFont(fontSize + (code === 'larger' ? 1 : -1));
+  else if (code === 'keyboard') { b.innerHTML = KEYBOARD; b.onclick = toggleKeyboard; }
+  else if (code in held) { b.id = `key-${code}`; b.ariaPressed = 'false'; b.onclick = () => { held[code] = !held[code]; drawHeld(); }; }
+  else {
+    let timer = null; let repeated = false;
+    const stop = () => { clearTimeout(timer); timer = null; };
+    const again = () => { repeated = true; press(code); timer = setTimeout(again, 70); };
+    if (CURSOR[code] || /^PG/.test(label)) b.onpointerdown = () => { repeated = false; stop(); timer = setTimeout(again, 400); }; // hold to repeat
+    b.onpointerup = b.onpointercancel = b.onpointerleave = stop;
+    b.oncontextmenu = (e) => e.preventDefault();
+    b.onclick = () => { if (!repeated) press(code); repeated = false; };
+  }
+  (MORE_KEYS.some((k) => k[0] === label) ? moreRow : $('keys')).append(b);
+}
+function showMore(on) { moreRow.hidden = !on; $('fn').ariaExpanded = String(on); }
+showMore(localStorage.getItem('moreKeys') === '1');
+// Safari doesn't shrink the page for the keyboard, which would hide the keys behind it.
+if (touch && window.visualViewport) visualViewport.addEventListener('resize', () => { $('app').style.height = `${visualViewport.height}px`; scrollTo(0, 0); });
+
+// Tabs opened or closed on another device show up here too.
+const refresh = () => { if (!document.hidden) load().catch(() => {}); };
+setInterval(refresh, 2000);
+addEventListener('focus', () => panes.get(active)?.front());
+document.addEventListener('visibilitychange', () => { refresh(); panes.get(active)?.front(); });
+// Phones cut connections in the background. Reconnect at once on coming back instead of waiting out the pause between tries.
+const wake = () => { if (!document.hidden) for (const p of panes.values()) p.wake(); };
+document.addEventListener('visibilitychange', wake); addEventListener('online', wake); addEventListener('pageshow', wake);
+// Give popped-out windows a moment to say they are there, so the main page doesn't take their terminals.
+new Promise((r) => setTimeout(r, POP ? 0 : 120)).then(load).then(() => { if (!state.tabs.length && !POP) openMenu(); }, (e) => { $('menuErr').textContent = e.message; $('menu').showModal(); });

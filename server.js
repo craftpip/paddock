@@ -1,0 +1,590 @@
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+const dev = require('./devices');
+
+const DATA = process.env.TERMY_DATA || path.join(os.homedir(), '.config/termy');
+fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
+const config = JSON.parse(fs.readFileSync(path.join(DATA, 'config.json'), 'utf8'));
+if (config.knock && !(/^https?:\/\/./.test(config.knock.url) && config.knock.key)) throw new Error('"knock" in config.json needs a url and a key');
+const { SignInError, ...signIn } = require('./auth');
+const auth = signIn.auth(DATA, config.knock);
+
+const newId = () => crypto.randomBytes(5).toString('hex');
+/** Agents Termy looks for, by command name. Names that are also common other programs (amp, pi) are left out. */
+const KNOWN = { codex: 'Codex', claude: 'Claude', opencode: 'opencode', gemini: 'Gemini', agy: 'Antigravity', qwen: 'Qwen', deepseek: 'DeepSeek', codewhale: 'CodeWhale',
+  kimi: 'Kimi', hermes: 'Hermes', openclaw: 'OpenClaw', copilot: 'Copilot', 'cursor-agent': 'Cursor', aider: 'Aider', crush: 'Crush', droid: 'Droid',
+  auggie: 'Auggie', cline: 'Cline', kilo: 'Kilo', 'kiro-cli': 'Kiro', goose: 'Goose', vibe: 'Vibe', grok: 'Grok', openhands: 'OpenHands', iflow: 'iFlow',
+  codebuddy: 'CodeBuddy', mimo: 'MiMo' };
+
+// ---------- state: projects, added agents and open tabs, shared by every browser
+const STATE = path.join(DATA, 'state.json');
+let state = { devices: [], projects: [], agents: [], tabs: [] };
+if (fs.existsSync(STATE)) state = JSON.parse(fs.readFileSync(STATE, 'utf8')); // a broken file must stop us, not be overwritten
+if (!state.agents) { // before 2026-12-21 a project carried its own command
+  fs.copyFileSync(STATE, STATE + '.old');
+  state.agents = [];
+  const agentFor = (x) => {
+    const word = x.command.split(/\s+/)[0];
+    if (!x.command) return 'shell';
+    if (x.command === word && Object.hasOwn(KNOWN, word)) return word;
+    let a = state.agents.find((y) => y.device === x.device && y.command === x.command);
+    if (!a) state.agents.push(a = { id: newId(), name: word.split('/').pop().slice(0, 40), device: x.device, command: x.command });
+    return a.id;
+  };
+  for (const t of state.tabs) {
+    t.agent = agentFor(t);
+    t.place = /^home:/.test(t.project) ? `home:${t.device}` : t.project || `home:${t.device}`;
+    delete t.project;
+  }
+  for (const p of state.projects) { p.last = agentFor(p); delete p.command; }
+  save();
+}
+state.devices ||= []; // added in the page: containers and other computers
+const inBoxes = state.agents.filter((x) => x.container); // before container devices, these were listed on the device around them
+if (inBoxes.length) fs.copyFileSync(STATE, STATE + '.before-containers');
+for (const a of inBoxes) {
+  let d = state.devices.find((x) => x.on === a.device && x.container === a.container);
+  if (!d) state.devices.push(d = { id: newId(), name: a.container, on: a.device, container: a.container });
+  const id = Object.hasOwn(KNOWN, a.command) ? a.command : a.id;
+  for (const t of state.tabs.filter((x) => x.agent === a.id)) { Object.assign(t, { device: d.id, place: `home:${d.id}`, agent: id }); delete t.container; }
+  for (const p of state.projects.filter((x) => x.last === a.id)) delete p.last;
+  if (id === a.id) { a.device = d.id; delete a.container; } else state.agents = state.agents.filter((x) => x !== a);
+}
+if (inBoxes.length) save();
+function save() {
+  fs.writeFileSync(STATE + '.tmp', JSON.stringify(state, null, 1), { mode: 0o600 });
+  fs.renameSync(STATE + '.tmp', STATE);
+}
+
+/** A device to run things on. A container is reached through the device it runs on. */
+function device(id) {
+  const own = config.devices.find((d) => d.id === id);
+  if (own) return own;
+  const added = state.devices.find((d) => d.id === id);
+  if (!added || !added.container) return added;
+  const on = device(added.on);
+  return on && { ...on, id: added.id, name: added.name, container: added.container, icon: 'container' };
+}
+const allDevices = () => [...config.devices, ...state.devices].map((x) => device(x.id)).filter(Boolean);
+const clamp = (n, lo, hi, def) => Math.max(lo, Math.min(hi, parseInt(n, 10) || def));
+class Fail extends Error { constructor(status, message, extra) { super(message); this.status = status; this.extra = extra; } }
+
+function explain(r, d, dir) {
+  if (r.offline) return new Fail(502, `Can't reach ${d.name}. Is it on?`, { offline: true });
+  if (r.code === 41) return new Fail(400, `${dir} doesn't exist on ${d.name}.`);
+  if (r.code === 45) return new Fail(502, `The container ${d.container} isn't running.`);
+  if (r.code === 46) return new Fail(400, `${dir} doesn't exist in ${d.name}.`);
+  if (r.code === 47) return new Fail(400, `Docker isn't available on ${d.name}.`);
+  if (r.code === 42) return new Fail(500, `tmux isn't installed on ${d.name}.`);
+  return new Fail(500, r.err || `Couldn't start the terminal on ${d.name}.`);
+}
+
+const badPath = (p) => (!/^(\/|~$|~\/)/.test(p) ? 'The folder must start with / or ~/.' : /[\x00-\x1f\x7f]/.test(p) ? 'The folder must be one line.' : '');
+
+/** What the folder browser shows. Paths in the home folder are written with ~. */
+async function browse(d, dir) {
+  const bad = badPath(dir);
+  if (bad) throw new Fail(400, bad);
+  const setup = d.container && await dev.containerSetup(d, { container: d.container, agent: '', dir }, DATA);
+  if (setup && setup.code !== 0) throw explain(setup, d, dir);
+  const r = await dev.folders(d, dir, setup, DATA);
+  if (r.code !== 0) throw explain(r, d, dir);
+  const home = r.home.replace(/\/+$/, '');
+  const short = (p) => (home && p === home ? '~' : home && p.startsWith(home + '/') ? '~' + p.slice(home.length) : p);
+  const byName = (a, b) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+  return { path: short(r.at), parent: r.at === '/' ? '' : short(path.posix.dirname(r.at)), folders: r.names.sort(byName) };
+}
+
+async function readProject(b) {
+  const text = (v, max) => String(v ?? '').trim().slice(0, max);
+  const p = { name: text(b.name, 40), device: text(b.device, 40), path: text(b.path, 500) || '~' };
+  if (!p.name) throw new Fail(400, 'Give the project a name.');
+  const d = device(p.device);
+  if (!d) throw new Fail(400, 'Pick a device.');
+  const bad = badPath(p.path);
+  if (bad) throw new Fail(400, bad);
+  const r = d.container ? await dev.containerSetup(d, { container: d.container, agent: '', dir: p.path }, DATA) : await dev.folderExists(d, p.path, DATA);
+  if (r.code === 41 || r.code === 46) throw explain(r, d, p.path); // an offline device is fine: the folder is checked again on open
+  return p;
+}
+
+/** The command that picks up the agent's last conversation in this folder, or '' when there is no such thing. */
+function resumeCommand(command) {
+  if (/^hermes( -p [\w.-]+)?$/.test(command)) return `${command} --continue`;
+  if (/^openclaw tui --session agent:[\w.-]+:new$/.test(command)) return command.replace(/new$/, 'main');
+  const m = /^((?:\S*\/)?(claude|codex|opencode|gemini|agy))((?:\s+[\w@%+=:,.\/~-]+)*)$/.exec(command);
+  if (!m) return ''; // not an agent, or a line too complex to change safely
+  const [, bin, agent, rest] = m;
+  if (rest && !/^\s+-/.test(rest)) return ''; // a subcommand or a prompt
+  return bin + { claude: ' --continue', codex: ' resume --last', opencode: ' --continue', gemini: ' --resume latest', agy: ' --continue' }[agent] + rest;
+}
+
+// ---------- agents: the ones found on a device, the ones added by hand, and a plain shell
+const found = new Map(); // device id -> { at, list }
+
+async function agentsOn(d) {
+  let f = found.get(d.id);
+  if (!f || Date.now() - f.at > 60000) {
+    const r = await dev.installed(d, Object.keys(KNOWN), DATA);
+    if (r.offline || r.code === 45) throw explain(r, d);
+    // A tool with several agents lists them right below it.
+    const list = r.names.flatMap((n) => (n === 'hermes' ? [n, ...r.hermes.map((p) => `hermes:${p}`)]
+      : n === 'openclaw' ? (r.openclaw.length ? r.openclaw : ['main']).map((a) => `openclaw:${a}`) : [n]));
+    f = { at: Date.now(), list };
+    found.set(d.id, f);
+  }
+  return [...f.list.map((n) => agentOn(d.id, n)), ...state.agents.filter((a) => a.device === d.id), agentOn(d.id, 'shell')];
+}
+
+function agentOn(deviceId, id) {
+  if (id === 'shell') return { id, name: 'Shell', command: '' };
+  if (Object.hasOwn(KNOWN, id)) return { id, name: KNOWN[id], command: id };
+  const m = /^(hermes|openclaw):([A-Za-z0-9][\w.-]{0,63})$/.exec(id);
+  if (m) {
+    const name = m[2] === 'main' ? 'OpenClaw' : m[2][0].toUpperCase() + m[2].slice(1);
+    // OpenClaw names its conversations. `new` becomes one of this tab's own; Continue opens the agent's main one.
+    return { id, name, group: KNOWN[m[1]], command: m[1] === 'hermes' ? `hermes -p ${m[2]}` : `openclaw tui --session agent:${m[2]}:new` };
+  }
+  return find(state.agents.filter((a) => a.device === deviceId), id);
+}
+
+/** A container on a device, or another computer reached over SSH. */
+async function addDevice(b) {
+  const name = String(b.name ?? '').trim().slice(0, 40);
+  const d = { id: newId(), name };
+  if (b.container) {
+    d.container = String(b.container); d.on = String(b.on);
+    if (!/^[a-zA-Z0-9][\w.-]{0,127}$/.test(d.container)) throw new Fail(400, "That isn't a container name.");
+    if (!config.devices.some((x) => x.id === d.on) && !state.devices.some((x) => x.id === d.on && !x.container)) throw new Fail(400, 'Pick the device it runs on.');
+    if (state.devices.some((x) => x.on === d.on && x.container === d.container)) throw new Fail(409, `${d.container} is already added.`);
+    d.name ||= d.container;
+    return d;
+  }
+  const m = /^([A-Za-z0-9_][\w.-]*@[A-Za-z0-9][\w.-]*)(?::(\d{1,5}))?$/.exec(String(b.ssh ?? '').trim());
+  if (!m) throw new Fail(400, 'Write the address as user@host, or user@host:port.');
+  if (!name) throw new Fail(400, 'Give the computer a name.');
+  d.ssh = m[1]; d.icon = 'desktop';
+  if (m[2]) d.port = Number(m[2]);
+  const r = await dev.run(d, 'command -v tmux >/dev/null 2>&1 || exit 42', DATA);
+  if (r.offline) throw new Fail(502, `Can't sign in to ${d.ssh}. It must be on and accept Termy's SSH key. ${r.err.split('\n').pop()}`);
+  if (r.code) throw explain(r, d);
+  return d;
+}
+
+function readAgent(b) {
+  const text = (v, max) => String(v ?? '').trim().slice(0, max);
+  const a = { name: text(b.name, 40), device: text(b.device, 40), command: text(b.command, 1000) };
+  if (!device(a.device)) throw new Fail(400, 'Pick a device.');
+  if (!a.name || !a.command) throw new Fail(400, 'Give the agent a name and a command.');
+  if (/[\x00-\x1f\x7f]/.test(a.command)) throw new Fail(400, 'The command must be one line.');
+  return a;
+}
+
+/** Where a tab opens: a device's home folder (`home:<device>`) or a project's folder. */
+function placeOf(id) {
+  const d = /^home:/.test(id) && device(id.slice(5));
+  return d ? { id, device: d.id, path: '~' } : find(state.projects, id);
+}
+
+/** The line to type for a tab in a container. */
+async function containerCommand(d, tab, command) {
+  const agent = command.split(/\s+/)[0].split('/').pop();
+  const c = await dev.containerSetup(d, { container: d.container, agent, dir: tab.path }, DATA);
+  if (c.code !== 0) throw explain(c, d, tab.path);
+  tab.user = c.user;
+  const run = !command ? `sh -c ${dev.q('exec $(command -v bash || echo sh)')}` : /^[\w@%+=:,.\/ -]+$/.test(command) ? command : `sh -c ${dev.q(command)}`;
+  return ['docker exec -it', '-u', c.user, '-e', dev.q(`HOME=${c.home}`), '-e TERM=xterm-256color -e LANG=C.UTF-8 -e', `TERMY=t-${tab.id}`,
+    '-w', dev.q(c.dir), d.container, run].join(' ');
+}
+
+function tabName(base) {
+  const used = new Set(state.tabs.map((t) => t.name));
+  let name = base;
+  for (let i = 2; used.has(name); i++) name = `${base} ${i}`;
+  return name;
+}
+
+async function start(tab, size) {
+  const d = device(tab.device);
+  if (!d) throw new Fail(400, 'That device is no longer configured.');
+  let command = (size.continue === true && resumeCommand(tab.command)) || tab.command;
+  if (/^openclaw tui --session agent:[\w.-]+:new$/.test(command)) command = command.replace(/new$/, `termy-${tab.id}`);
+  if (d.container) command = await containerCommand(d, tab, command);
+  const r = await dev.create(d, `t-${tab.id}`, {
+    dir: d.container ? '~' : tab.path, command, cols: clamp(size.cols, 24, 400, 120), rows: clamp(size.rows, 8, 150, 32),
+  }, DATA);
+  if (r.code !== 0) throw explain(r, d, tab.path);
+}
+
+const find = (list, id) => list.find((x) => x.id === id) || (() => { throw new Fail(404, 'That is already gone.'); })();
+
+const agentOrNull = (p) => { try { return agentOn(p.device, p.last); } catch { return null; } };
+const mark = (x) => ({ ...x, resumes: !!resumeCommand(x.command) });
+
+// ---------- which terminals are working: those whose text keeps changing. Looked up only while a page asks, so an unwatched Termy does nothing.
+const touched = new Map(); // tab id -> when the user last typed, resized or opened it: what it prints then is an answer to that
+const changing = new Map(); // tab id -> up to 3: one more for each look that found new text, one less for each that didn't. Working from 2
+const text = new Map(); // tab id -> checksum of its text at the last look
+const looked = new Map(); // device id -> { at, wait }
+async function look(d) {
+  const last = looked.get(d.id);
+  if (last && Date.now() - last.at < last.wait) return;
+  if (last && Date.now() - last.at > 15000) for (const t of state.tabs) if (t.device === d.id) { changing.delete(t.id); text.delete(t.id); } // nobody watched for a while
+  const me = { at: Date.now(), wait: 20000 }; looked.set(d.id, me); // no second look while this one runs
+  const now = await dev.screens(d, DATA);
+  me.at = Date.now(); me.wait = now ? 1600 : 60000; // a device that is off is left alone for a minute
+  for (const t of state.tabs) {
+    if (t.device !== d.id) continue;
+    const sum = now?.get(`t-${t.id}`); const was = text.get(t.id); const n = changing.get(t.id) || 0;
+    if (sum) text.set(t.id, sum);
+    const on = sum && was && sum !== was && (n >= 2 || Date.now() - (touched.get(t.id) || 0) > 2500); // typing doesn't start it, and doesn't stop it
+    changing.set(t.id, on ? Math.min(3, n + 1) : Math.max(0, n - 1));
+  }
+}
+/** The last known answer, at once; a slow device must not hold it up. */
+function working() {
+  for (const id of new Set(state.tabs.map((t) => t.device))) { const d = device(id); if (d) look(d).catch(() => {}); }
+  return { tabs: state.tabs.filter((t) => changing.get(t.id) >= 2).map((t) => t.id) };
+}
+
+async function api(method, parts, query, body) {
+  if (method === 'GET' && parts[0] === 'working') return working();
+  const [what, id, action] = parts;
+  if (method === 'POST' && action === 'move' && (what === 'tabs' || what === 'projects')) { // put it before another one, or last
+    const item = find(state[what], id);
+    const rest = state[what].filter((x) => x !== item);
+    const at = rest.findIndex((x) => x.id === body.before);
+    rest.splice(at < 0 ? rest.length : at, 0, item);
+    state[what] = rest; save();
+    return {};
+  }
+  if (method === 'GET' && what === 'state') {
+    return { projects: state.projects.map((p) => {
+      const last = p.last && agentOrNull(p);
+      return { ...p, resumes: !!last && !!resumeCommand(last.command) };
+    }), tabs: state.tabs.map((t) => ({ ...mark(t), agentName: agentOrNull({ device: t.device, last: t.agent })?.name || t.command.split(/\s+/)[0] || 'Shell' })), devices: allDevices().map((d) => {
+      const added = state.devices.find((x) => x.id === d.id);
+      return { id: d.id, name: d.name, icon: d.icon || (d.local ? 'server' : 'desktop'), added: !!added, container: !!d.container, on: added?.on && device(added.on)?.name };
+    }) };
+  }
+  if (what === 'agents') {
+    if (method === 'GET') return (await agentsOn(find(allDevices(), id))).map(mark);
+    if (method === 'POST') { const a = { id: newId(), ...readAgent(body) }; state.agents.push(a); save(); return a; }
+    if (method === 'DELETE') { const a = find(state.agents, id); state.agents = state.agents.filter((x) => x !== a); save(); return {}; }
+  }
+  if (method === 'GET' && what === 'folders') return browse(find(allDevices(), id), (query.get('path') || '~').slice(0, 500));
+  if (method === 'GET' && what === 'containers') {
+    const d = find(allDevices().filter((x) => !x.container), id);
+    const r = await dev.scanContainers(d, Object.keys(KNOWN), DATA);
+    if (r.code !== 0) throw explain(r, d);
+    return r.found.map((f) => ({ container: f.container, agents: f.agents.map((a) => KNOWN[a]), added: state.devices.some((x) => x.on === d.id && x.container === f.container) }));
+  }
+  if (what === 'devices') {
+    if (method === 'POST') { const d = await addDevice(body); state.devices.push(d); save(); return d; }
+    if (method === 'DELETE') {
+      const d = find(state.devices, id);
+      if (state.tabs.some((t) => t.device === id)) throw new Fail(409, `Close the tabs on ${d.name} first.`);
+      if (state.projects.some((p) => p.device === id)) throw new Fail(409, `Delete the projects on ${d.name} first.`);
+      if (state.devices.some((x) => x.on === id)) throw new Fail(409, `Remove the containers on ${d.name} first.`);
+      state.devices = state.devices.filter((x) => x !== d);
+      state.agents = state.agents.filter((a) => a.device !== id); save();
+      return {};
+    }
+  }
+  if (what === 'projects') {
+    if (method === 'POST') { const p = { id: newId(), ...await readProject(body) }; state.projects.push(p); save(); return p; }
+    if (method === 'PUT') { const next = await readProject(body); const p = Object.assign(find(state.projects, id), next); save(); return p; }
+    if (method === 'DELETE') { const p = find(state.projects, id); state.projects = state.projects.filter((x) => x !== p); save(); return {}; }
+  }
+  if (what === 'tabs') {
+    if (method === 'POST' && !id) {
+      const place = placeOf(String(body.place));
+      const agent = agentOn(place.device, String(body.agent));
+      const base = place.name || agent.name;
+      const tab = { id: newId(), place: place.id, agent: agent.id, name: base, device: place.device, path: place.path, command: agent.command };
+      await start(tab, body);
+      tab.name = tabName(base);
+      state.tabs.push(tab);
+      if (place.name) place.last = agent.id;
+      save();
+      return tab;
+    }
+    const tab = find(state.tabs, id);
+    const d = device(tab.device);
+    if (method === 'POST' && action === 'restart') {
+      if (d && await dev.status(d, `t-${id}`, DATA) === 'alive') return tab;
+      await start(tab, body); save();
+      return tab;
+    }
+    if (method === 'DELETE') {
+      if (d && !query.has('force')) {
+        const f = await dev.foreground(d, `t-${id}`, DATA);
+        if (f.offline) throw new Fail(409, `${d.name} can't be reached, so anything running in this tab stays running there. Remove the tab anyway?`);
+        if (f.name) throw new Fail(409, `${d.container ? tab.command.split(/\s+/)[0] || 'A shell' : f.name} is still running in ${tab.name}. Close the tab and stop it?`);
+      }
+      if (d?.container) dev.killInContainer(d, { container: d.container, user: tab.user }, `t-${id}`, DATA); // takes a few seconds; no need to wait
+      if (d) await dev.kill(d, `t-${id}`, DATA);
+      state.tabs = state.tabs.filter((t) => t.id !== id); save();
+      for (const live of clients.get(id) || []) live.close(4004, 'closed');
+      return {};
+    }
+  }
+  throw new Fail(404, 'Not found');
+}
+
+// ---------- http
+const nm = (p) => path.join(__dirname, 'node_modules', p);
+const FILES = {
+  '/themes.js': [path.join(__dirname, 'ui/themes.js'), 'text/javascript; charset=utf-8'],
+  '/springs.js': [path.join(__dirname, 'ui/springs.js'), 'text/javascript; charset=utf-8'],
+  '/': [path.join(__dirname, 'ui/index.html'), 'text/html; charset=utf-8'],
+  '/icons.js': [path.join(__dirname, 'ui/icons.js'), 'text/javascript; charset=utf-8'],
+  '/links.js': [path.join(__dirname, 'ui/links.js'), 'text/javascript; charset=utf-8'],
+  '/app.js': [path.join(__dirname, 'ui/app.js'), 'text/javascript; charset=utf-8'],
+  '/manifest.json': [path.join(__dirname, 'ui/manifest.json'), 'application/manifest+json'],
+  '/icon-192.png': [path.join(__dirname, 'ui/icon-192.png'), 'image/png'],
+  '/icon-512.png': [path.join(__dirname, 'ui/icon-512.png'), 'image/png'],
+  '/icon-full.png': [path.join(__dirname, 'ui/icon-full.png'), 'image/png'],
+  '/xterm.js': [nm('@xterm/xterm/lib/xterm.js'), 'text/javascript; charset=utf-8'],
+  '/xterm.css': [nm('@xterm/xterm/css/xterm.css'), 'text/css; charset=utf-8'],
+  '/fit.js': [nm('@xterm/addon-fit/lib/addon-fit.js'), 'text/javascript; charset=utf-8'],
+};
+// A page that stays open keeps running the code it was loaded with. It says which version that is when it connects.
+const VERSION = require('crypto').createHash('sha256').update(Object.values(FILES).map(([f]) => fs.readFileSync(f, 'utf8')).join('')).digest('hex').slice(0, 12);
+const HEADERS = {
+  'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-cache',
+  'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; img-src 'self' data:; frame-ancestors 'none'",
+};
+
+const MAX_FILE = 32 * 1024 * 1024;
+function readFile(req) {
+  return new Promise((resolve, reject) => {
+    const parts = []; let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size <= MAX_FILE) parts.push(c); else { parts.length = 0; reject(new Fail(413, 'That file is larger than 32 MB.')); }
+    });
+    req.on('end', () => resolve(Buffer.concat(parts)));
+    req.on('error', reject);
+  });
+}
+
+/** A pasted or dropped file, saved on the tab's device. The answer is its path there. */
+async function addFile(id, name, req) {
+  const tab = find(state.tabs, id);
+  const d = device(tab.device);
+  if (!d) throw new Fail(400, 'That device is no longer configured.');
+  const data = await readFile(req);
+  if (!data.length) throw new Fail(400, 'That file is empty.');
+  // Plain names only: the path is typed into the terminal.
+  const safe = name.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^[-.]+/, '').slice(-60) || 'file';
+  const r = await dev.putFile(d, { name: `${newId()}-${safe}`, data, user: tab.user }, DATA);
+  if (r.offline) throw explain(r, d);
+  if (r.code !== 0 || !r.path) throw new Fail(502, `Couldn't save the file on ${d.name}.`);
+  return { path: r.path };
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let s = '';
+    req.on('data', (c) => { s += c; if (s.length > 65536) { reject(new Fail(413, 'Too large')); req.destroy(); } });
+    req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch { reject(new Fail(400, 'Bad request')); } });
+    req.on('error', reject);
+  });
+}
+
+async function answer(req, res) {
+  const send = (code, data, type = 'application/json', more = {}) => {
+    res.writeHead(code, { ...HEADERS, 'Content-Type': type, ...more });
+    res.end(type === 'application/json' ? JSON.stringify(data) : data);
+  };
+  try {
+    if (!auth.reachable(req)) return send(403, { error: 'Home network or VPN only.' });
+    const url = new URL(req.url, 'http://termy');
+    if (url.pathname === '/health') return send(200, { ok: true });
+    if (url.pathname === '/api/signin' && req.method === 'GET') return send(200, auth.ways());
+    if (url.pathname.startsWith('/api/signin/') && req.method === 'POST') {
+      if (!auth.sameOrigin(req)) return send(403, { error: 'Cross-site request refused.' });
+      const body = await readBody(req);
+      const way = url.pathname.slice(12);
+      if (way === 'send') return send(200, await auth.sendCode(req));
+      if (way === 'password') return send(200, { ok: true }, undefined, { 'Set-Cookie': await auth.password(req, body?.password) });
+      if (way === 'verify') return send(200, { ok: true }, undefined, { 'Set-Cookie': await auth.verifyCode(req, body || {}) });
+      return send(404, { error: 'Not found' });
+    }
+    const known = await auth.signedIn(req);
+    if (known !== true) {
+      if (url.pathname === '/') return send(401, fs.readFileSync(path.join(__dirname, 'ui/signin.html')), 'text/html; charset=utf-8');
+      if (url.pathname === '/signin.js') return send(200, fs.readFileSync(path.join(__dirname, 'ui/signin.js')), 'text/javascript');
+      return known === null ? send(503, { error: "Knock can't be reached to check your sign-in." }) : send(401, { error: 'Sign in first.' });
+    }
+    if (url.pathname.startsWith('/api/')) {
+      if (req.method !== 'GET' && !auth.sameOrigin(req)) return send(403, { error: 'Cross-site request refused.' });
+      const parts = url.pathname.slice(5).split('/');
+      if (req.method === 'POST' && parts[0] === 'tabs' && parts[2] === 'files') return send(200, await addFile(parts[1], url.searchParams.get('name') || '', req));
+      const body = req.method === 'GET' ? {} : await readBody(req);
+      if (req.method === 'POST' && url.pathname === '/api/signout') { await auth.signOut(req); return send(200, { ok: true }); }
+      return send(200, await api(req.method, parts, url.searchParams, body));
+    }
+    const f = FILES[url.pathname];
+    if (!f) return send(404, { error: 'Not found' });
+    send(200, url.pathname === '/' ? fs.readFileSync(f[0], 'utf8').replace('<html', `<html data-v="${VERSION}"`) : fs.readFileSync(f[0]), f[1]);
+  } catch (e) {
+    const told = e instanceof Fail || e instanceof SignInError;
+    if (!told) console.error(e);
+    if (!res.headersSent) send(e.status || 500, { error: told ? e.message : 'Something went wrong.', ...(e.extra || {}) });
+  }
+}
+const server = http.createServer(answer);
+
+// ---------- terminals
+// Close codes: 4002 device unreachable (retry), 4004 session ended or closed, 4401 reload the page: signed out, or Termy was updated.
+const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+const clients = new Map(); // tab id -> Set of the browsers showing it. All of them are live; tmux fits the session to the one used last.
+const front = new Map(); // tab id -> that one
+
+async function upgrade(req, socket, head) {
+  socket.on('error', () => {}); // a refused connection that drops must not take the server down
+  const m = /^\/ws\/([0-9a-f]{10})(?:\?|$)/.exec(req.url);
+  if (!m || !auth.reachable(req) || !auth.sameOrigin(req) || await auth.signedIn(req) !== true) {
+    return socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+  }
+  wss.handleUpgrade(req, socket, head, (ws) => terminal(ws, req, m[1]));
+}
+const onUpgrade = (req, socket, head) => upgrade(req, socket, head).catch((e) => { console.error(e); socket.destroy(); });
+server.on('upgrade', onUpgrade);
+
+async function terminal(ws, req, id) {
+  const qs = new URL(req.url, 'http://termy').searchParams;
+  if (qs.get('v') !== VERSION) return ws.close(4401, 'old page'); // the page reloads itself; the session is untouched
+  let size = { cols: clamp(qs.get('cols'), 24, 400, 120), rows: clamp(qs.get('rows'), 8, 150, 32) };
+  let term = null;
+  let early = ''; // typed while tmux is attaching; null once it has
+  let closed = false;
+  ws.isAlive = true;
+  let good = Date.now();
+  ws.stillSignedIn = async () => { // while Knock restarts, an open terminal stays for two minutes
+    const s = await auth.signedIn(req);
+    if (s) good = Date.now();
+    return s || (s === null && Date.now() - good < 120_000);
+  };
+  ws.on('pong', () => { ws.isAlive = true; });
+  ws.on('error', () => {});
+
+  // Listen at once: a resize that arrives while tmux is attaching must not be lost. Typing before that is dropped.
+  touched.set(id, Date.now());
+  ws.on('message', (data) => {
+    touched.set(id, Date.now());
+    const msg = data.toString();
+    if (msg.startsWith('\0\0')) {
+      try {
+        const f = JSON.parse(msg.slice(2));
+        // A squeezed pane must not shrink the program running in it.
+        if (f.type === 'resize' && f.cols >= 24 && f.rows >= 8) {
+          size = { cols: clamp(f.cols, 24, 400, 120), rows: clamp(f.rows, 8, 150, 32) };
+          if (term) term.resize(size.cols, size.rows);
+        }
+        if (f.type === 'history') sendHistory();
+        if (f.type === 'front') toFront();
+      } catch { /* not ours */ }
+    } else if (term && early !== null) early = (early + msg).slice(0, 1e6);
+    else if (term) { front.set(id, ws); term.write(msg); }
+  });
+  const since = Date.now();
+  ws.on('close', (code, why) => {
+    console.log(`tab ${id}: browser gone after ${Math.round((Date.now() - since) / 1000)}s (${code}${why.length ? ` ${why}` : ''})`);
+    closed = true;
+    const all = clients.get(id);
+    if (all?.delete(ws) && !all.size) clients.delete(id);
+    if (front.get(id) === ws) front.delete(id);
+    if (!state.tabs.some((t) => t.id === id)) { touched.delete(id); changing.delete(id); text.delete(id); }
+    if (term) { const t = term; term = null; try { t.kill('SIGHUP'); } catch { /* gone */ } } // only the viewer; the session stays
+  });
+
+  const tab = state.tabs.find((t) => t.id === id);
+  const d = tab && device(tab.device);
+  if (!d) return ws.close(4004, 'closed');
+
+  /** This screen is the one in use now. tmux notices when its size changes, so change it for a moment. */
+  function toFront() {
+    if (!term || front.get(id) === ws) return;
+    front.set(id, ws);
+    if (clients.get(id)?.size < 2) return;
+    term.resize(size.cols - 1, size.rows);
+    setTimeout(() => { if (term) term.resize(size.cols, size.rows); }, 120);
+  }
+
+  // When output comes fast tmux skips lines instead of drawing them, so the browser asks for the real history before scrolling.
+  let fetching = false;
+  async function sendHistory() {
+    if (fetching || !term) return;
+    fetching = true;
+    const text = await dev.history(d, session, DATA);
+    if (!closed && text) { ws.send('\0\0' + JSON.stringify({ type: 'history', text })); await dev.repaint(d, session, DATA); }
+    fetching = false;
+  }
+
+  if (!clients.has(id)) clients.set(id, new Set());
+  clients.get(id).add(ws);
+
+  const session = `t-${id}`;
+  const bail = (s) => ws.close(s === 'ended' ? 4004 : 4002, s);
+  const s = await dev.status(d, session, DATA);
+  if (closed) return;
+  if (s !== 'alive') return bail(s);
+  const past = await dev.history(d, session, DATA);
+  if (closed) return;
+  // Push the history fully off screen; tmux then paints the current screen below it.
+  if (past) ws.send(past.replace(/\r?\n/g, '\r\n') + '\x1b[0m' + '\r\n'.repeat(size.rows));
+
+  const t = dev.attach(d, session, size, DATA);
+  term = t; front.set(id, ws);
+  t.onData((out) => {
+    if (ws.readyState !== ws.OPEN) return;
+    ws.send(out);
+    if (early === null) return;
+    // Only now has tmux taken over: a key sent before its first output gets lost, and Ctrl+C would end the connection.
+    const typed = early; early = null;
+    ws.send('\0\0' + JSON.stringify({ type: 'ready' }));
+    if (typed) t.write(typed);
+  });
+  t.onExit(async () => {
+    if (term === t) term = null;
+    if (closed) return;
+    const now = await dev.status(d, session, DATA);
+    if (!closed) bail(now);
+  });
+}
+
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.stillSignedIn().then((ok) => { if (!ok) ws.close(4401, 'signed out'); }, () => ws.close(4401, 'signed out'));
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, 20000).unref();
+
+const port = Number(process.env.TERMY_PORT || config.port || 8310);
+const host = process.env.TERMY_HOST || '0.0.0.0';
+server.listen(port, host, () => console.log(`Termy on ${host}:${port}`));
+
+// The same page over https, which browsers want before they install it as an app. Same checks as above. See extras/https.
+const tls = { port: Number(process.env.TERMY_HTTPS_PORT || config.httpsPort || 0), cert: path.join(DATA, 'tls/cert.pem'), key: path.join(DATA, 'tls/key.pem') };
+if (tls.port) {
+  const read = () => ({ cert: fs.readFileSync(tls.cert), key: fs.readFileSync(tls.key) });
+  try {
+    const secure = https.createServer(read(), answer);
+    secure.on('upgrade', onUpgrade);
+    secure.on('error', (e) => console.error(`https: ${e.message}`)); // plain http keeps working
+    secure.listen(tls.port, host, () => console.log(`Termy on https ${host}:${tls.port}`));
+    fs.watchFile(tls.cert, { interval: 60000 }, () => { // renewed
+      try { secure.setSecureContext(read()); console.log('https: new certificate'); } catch (e) { console.error(`https: ${e.message}`); }
+    });
+  } catch (e) { console.error(`No https: ${e.message}`); }
+}

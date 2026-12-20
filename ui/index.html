@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<meta name="theme-color" content="#111922">
+<title>Termy</title>
+<script src="/themes.js"></script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23121b26'/%3E%3Cpath d='M4 5l3 3-3 3M8.5 11H12' stroke='%236fb6ec' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
+<link rel="manifest" href="/manifest.json" crossorigin="use-credentials">
+<link rel="apple-touch-icon" href="/icon-full.png">
+<link rel="stylesheet" href="/xterm.css">
+<style>
+:root{ /* the colours themselves come from themes.js */
+  --bh:36px;
+  --on:color-mix(in srgb,var(--accent) 20%,var(--side));--onLine:color-mix(in srgb,var(--accent) 42%,var(--side));--held:color-mix(in srgb,var(--accent) 34%,var(--side));
+  --press:color-mix(in srgb,var(--text) 14%,transparent)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:13px/1.45 system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+html,body{overscroll-behavior:none} /* a swipe must not become the browser's Back or Reload */
+button{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
+svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#app{display:grid;height:100dvh;grid:"side bar" var(--bh) "side panes" 1fr "status status" var(--status,20px) "keys keys" auto / var(--sidew,232px) minmax(0,1fr)}
+#app.noside{grid-template-columns:0 minmax(0,1fr)}
+.noside #side{display:none}
+.icon{display:grid;flex:none;place-items:center;width:36px;height:36px;color:var(--muted)}
+@media (hover:hover){.icon:hover{color:var(--text);background:var(--raise)}}
+
+#side{grid-area:side;position:relative;z-index:8;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--side);border-right:1px solid var(--line)}
+#side header{display:flex;flex:none;align-items:center;height:var(--bh);padding-left:14px;color:var(--soft);font-weight:600}
+#side header .icon{width:28px;height:28px;margin:0 6px 0 auto}
+#sideGrip{position:absolute;inset:0 -4px 0 auto;width:8px;cursor:col-resize;touch-action:none}
+#sideGrip::after{content:"";position:absolute;inset:0 3px;background:transparent}
+#sideGrip:focus-visible,.line:focus-visible{outline:none}
+:is(#sideGrip,.line):focus-visible::after,:is(#sideGrip,.line):active::after{background:var(--accent)}
+@media (hover:hover){:is(#sideGrip,.line):hover::after{background:var(--accent)}}
+#tree{flex:1;overflow-y:auto;padding:0 0 8px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#sideFoot{flex:none;padding:4px 0;border-top:1px solid var(--line)}
+.sideButton{display:flex;align-items:center;gap:9px;width:calc(100% - 12px);height:30px;margin:0 6px;padding:0 8px;color:var(--soft);text-align:left}
+.sideButton svg{flex:none;width:15px;height:15px;color:var(--muted)}
+.sideButton[hidden]{display:none}
+@media (hover:hover){.sideButton:hover{background:var(--raise);color:var(--text)}}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:10px}
+.card{padding:4px;border:1.5px solid var(--line);border-radius:10px;text-align:center}
+.card[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+.card .look{display:block;height:58px;margin-bottom:5px;padding:9px 10px;border-radius:6px;overflow:hidden;text-align:left}
+.card .look i{display:block;height:5px;margin-bottom:6px;border-radius:2px}
+#tree p{margin:8px 14px;color:var(--muted)}
+.device{display:flex;align-items:center;gap:9px;padding:12px 14px 5px;color:var(--muted);font-size:12px}
+.device:first-child{padding-top:4px}
+.item{display:flex;align-items:center;height:28px;margin:0 6px 1px;color:var(--soft)}
+@media (hover:hover){.item:hover{background:var(--raise)}}
+.item:focus-within{background:var(--raise)}
+.item[data-on]{background:var(--on);color:var(--text)}
+.item .go{display:flex;flex:1;align-items:center;min-width:0;height:100%;padding:0 8px 0 32px;text-align:left}
+.item .go span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .act{display:none;width:28px;height:100%;place-items:center;color:var(--muted)}
+.item:hover .act,.item:focus-within .act{display:grid}
+@media (hover:hover){.item .act:hover{color:var(--text)}}
+.item .act svg{width:14px;height:14px}
+.item .cont{width:auto;padding:0 6px;font-size:12px;color:var(--accent)}
+.item .live{display:flex;flex:none;align-items:center;gap:5px;padding-right:8px;color:var(--muted);font-size:11px}
+.item .live svg{width:13px;height:13px}
+.item:hover .live,.item:focus-within .live{display:none}
+
+#bar{grid-area:bar;display:flex;align-items:center;min-width:0;background:var(--side);border-bottom:1px solid var(--line)}
+#tabs{position:relative;display:flex;align-items:center;gap:4px;height:100%;padding:0 4px;min-width:0;overflow-x:auto;scrollbar-width:none}
+#bar .icon{width:30px;height:28px;margin:0 2px}
+#tabs::-webkit-scrollbar{display:none}
+.tab{position:relative;display:flex;flex:none;align-items:center;max-width:220px;height:calc(100% - 8px);border-radius:8px;overflow:hidden;background:color-mix(in srgb,var(--text) 5%,transparent);color:var(--muted)}
+@media (hover:hover){.tab:hover{color:var(--soft)}}
+.tab[data-on]{background:var(--on);color:var(--text)}
+.tab[data-shown]:not([data-on]){background:color-mix(in srgb,var(--text) 11%,transparent);color:var(--soft)}
+/* Working: the tab is lit from behind in its agent's colour. The light is painted once; only translate moves it, for weak phone GPUs. */
+.work{display:none;position:absolute;inset:0;border-radius:8px;overflow:hidden;pointer-events:none;background:color-mix(in srgb,var(--glow) 9%,transparent)}
+[data-work]>.work{display:block;animation:lit 1.4s ease-in-out var(--lit,0s) both}
+@keyframes lit{from{opacity:0}}
+.tab[data-work]{color:var(--text)}
+.project[data-work] .open span{color:var(--soft)}
+:is(#tabList,.lift) .project,:is(#tabList,.lift) .project>:not(.work){position:relative}
+:is(#tabList,.lift) .project{margin-bottom:4px;border-radius:8px}
+.tab .pick,.tab .x{position:relative}
+.work::before,.work::after{content:"";position:absolute;inset:-70% -15%;background:radial-gradient(closest-side,color-mix(in srgb,var(--glow) 34%,transparent),transparent);will-change:translate;animation:glow var(--pace) ease-in-out var(--since) infinite alternate}
+.work::after{inset:-40% 10%;animation:glow2 var(--pace2) ease-in-out var(--since) infinite alternate}
+@keyframes glow{from{translate:-38% 12%}to{translate:38% -6%}}
+@keyframes glow2{from{translate:45% 30%}to{translate:-45% -10%}}
+.tab .pick{display:flex;align-items:center;gap:8px;min-width:0;height:100%;padding:0 4px 0 12px}
+/* Centred on its capital letters, whatever font the device has. The padding keeps room for p and g. */
+.tab .pick .name{padding:6px 0;text-box:trim-both cap alphabetic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The device's letters on the corner of a tab's icon; that corner is cut out of the icon, so nothing needs to cover it. */
+.glyph[data-device]{position:relative;margin-right:7px}
+.glyph[data-device] svg{clip-path:polygon(0 0,100% 0,100% 44%,62% 44%,62% 100%,0 100%)}
+.glyph[data-device]::before{content:attr(data-device);position:absolute;left:9px;top:7px;padding:0 1px 0 2px;color:var(--text);font-size:9px;font-weight:700;line-height:10px}
+.tab .x{display:grid;flex:none;place-items:center;width:22px;height:22px;margin-right:7px;opacity:0}
+.tab[data-on] .x,.tab:hover .x,.x:focus-visible{opacity:1}
+@media (hover:hover){.x:hover{background:var(--press);color:var(--text)}}
+.x:active{background:var(--press);color:var(--text)}
+.x svg{width:12px;height:12px}
+.glyph{display:grid;flex:none;place-items:center;width:15px;color:var(--muted)}
+.glyph.tint{color:color-mix(in srgb,#000 var(--tint),var(--c))}
+.glyph svg{width:15px;height:15px}
+.glyph .solid{fill:currentColor;stroke:none}
+
+#panes{grid-area:panes;position:relative;min-height:0;background:var(--bg)}
+.pane{position:absolute;inset:0;visibility:hidden}
+.pane[data-on]{visibility:visible}
+.pane .host{position:absolute;inset:0}
+/* Split view: a line of text above each terminal, and lines to drag between them. */
+.pane .head{display:none}
+.split .pane .head{position:absolute;inset:0 0 auto;display:flex;align-items:center;gap:7px;height:26px;padding-left:11px;background:var(--side);border-bottom:1px solid var(--line);color:var(--muted);font-size:12px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.split .pane[data-active] .head{background:var(--on);color:var(--text)}
+.pane .head .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pane .head button{margin-left:auto;display:grid;flex:none;place-items:center;width:30px;height:100%;color:var(--muted)}
+.pane .head button svg{width:11px;height:11px}
+@media (hover:hover){.pane .head button:hover{color:var(--text);background:var(--press)}}
+.split .pane .host,.split .pane .note{top:26px}
+.line{position:absolute;z-index:7;touch-action:none}
+.line.row{width:9px;margin-left:-5px;cursor:col-resize}.line.col{height:9px;margin-top:-5px;cursor:row-resize}
+.line::after{content:"";position:absolute;background:var(--line)}
+.line.row::after{inset:0 4px}.line.col::after{inset:4px 0}
+#drop{position:absolute;z-index:9;pointer-events:none;background:color-mix(in srgb,var(--accent) 24%,transparent);border:2px solid var(--accent)}
+#drop[hidden]{display:none}
+.chip{position:fixed;z-index:50;top:0;left:0;display:flex;align-items:center;gap:7px;padding:5px 10px;border-radius:6px;background:var(--held);color:var(--text);pointer-events:none}
+[data-sizing] *{user-select:none!important;-webkit-user-select:none!important}
+[data-sizing=row],[data-sizing=row] *{cursor:col-resize!important}[data-sizing=col],[data-sizing=col] *{cursor:row-resize!important}[data-sizing=move],[data-sizing=move] *{cursor:grabbing!important}
+.pane .xterm{height:100%;padding:6px 4px 4px 10px}
+.pane .xterm,.pane .xterm .xterm-viewport,.pane .xterm .xterm-scrollable-element{background:var(--bg)!important}
+.note{position:absolute;inset:0;z-index:5;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;text-align:center;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--soft)}
+.note[hidden]{display:none}
+.tip{position:absolute;left:50%;bottom:14px;z-index:6;max-width:calc(100% - 28px);padding:8px 14px;translate:-50% 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--raise);border:1px solid var(--line);border-radius:6px;font-size:13px}
+.tip[hidden]{display:none}
+.pane.over{outline:2px solid var(--accent);outline-offset:-2px}
+.pane .xterm-decoration-overview-ruler{display:none}
+/* All open tabs: a count beside the tabs once they no longer fit, and always on a phone. */
+#all{display:flex;flex:none;align-items:center;height:28px;padding:0 10px;color:var(--soft)}
+#all[hidden]{display:none}
+@media (hover:hover){#all:hover{background:var(--raise)}}
+#all b{display:grid;place-items:center;min-width:22px;height:20px;padding:0 5px;border:1.5px solid var(--soft);border-radius:5px;font-size:12px;font-weight:650;line-height:1}
+:is(#tabList,.lift) .project[data-on]{background:var(--on)}
+:is(#tabList,.lift .project) .x{display:grid;flex:none;place-items:center;align-self:stretch;width:44px;color:var(--muted)}
+:is(#tabList,.lift .project) .x svg{width:14px;height:14px}
+#popAll{margin-left:auto}
+#popAll[aria-pressed=true]{color:var(--accent);background:var(--on)}
+#pop[hidden]{display:none}
+#app.pop{grid:"panes" 1fr "status" var(--status,20px) "keys" auto / minmax(0,1fr)}
+.pop #side,.pop #bar{display:none}
+.pane .xterm .shadow{display:none}
+#status{grid-area:status;display:flex;align-items:stretch;min-width:0;overflow:hidden;background:var(--side);border-top:1px solid var(--line);color:var(--muted);font-size:11px;line-height:16px;white-space:nowrap}
+#status>span{display:flex;flex:none;align-items:center;gap:6px;padding:0 12px}
+#status .glyph,#status .glyph svg{width:12px;height:12px}
+#status .agent{padding-right:17px;color:#0b111a;font-weight:650;clip-path:polygon(0 0,calc(100% - 7px) 0,100% 50%,calc(100% - 7px) 100%,0 100%)}
+#status .agent .glyph{color:inherit!important}
+#status .device1{margin-left:-7px;padding:0 17px 0 16px;background:color-mix(in srgb,var(--text) 13%,var(--side));color:var(--text);clip-path:polygon(0 0,calc(100% - 7px) 0,100% 50%,calc(100% - 7px) 100%,0 100%,7px 50%)}
+#status .device1 .glyph{color:inherit}
+#status .path{flex:0 1 auto;min-width:0;color:var(--soft)}
+#status .path span:last-child{overflow:hidden;text-overflow:ellipsis}
+#status .size{margin-left:auto}
+#status .font{align-items:stretch;gap:0;padding:0 4px 0 0}
+#status .font button{min-width:26px;padding:0 5px}
+@media (hover:hover){#status .font button:hover{background:var(--raise);color:var(--text)}}
+#status .lost{margin-left:auto;background:var(--bad);color:#0b111a;font-weight:650}
+#status .lost+.size{margin-left:0}
+
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.btn{min-height:34px;padding:0 14px;border:1px solid var(--line);border-radius:5px;background:var(--raise)}
+@media (hover:hover){.btn:hover{border-color:var(--muted)}}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--ink);font-weight:600}
+.btn:disabled{opacity:.55;cursor:default}
+#keys{grid-area:keys;padding-bottom:env(safe-area-inset-bottom);display:none;grid-template-columns:repeat(52,minmax(0,1fr));background:var(--raise);border-top:1px solid var(--line);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#keys button{display:grid;place-items:center;height:40px;line-height:1;color:var(--text);font-size:13px;font-weight:500;white-space:nowrap;-webkit-touch-callout:none}
+#moreKeys{display:flex;grid-column:1/-1;min-width:0;overflow-x:auto;scrollbar-width:none;touch-action:pan-x;border-bottom:1px solid var(--line)}
+#moreKeys[hidden]{display:none}
+#keys button[aria-expanded=true]{color:var(--accent)}
+#moreKeys::-webkit-scrollbar{display:none}
+#moreKeys button{flex:none;min-width:42px;padding:0 10px;touch-action:pan-x;color:var(--accent)}
+#keys>button{grid-column:span 6}
+#keys>span,#keys>.slim{grid-column:span 4}
+#keys>.third{grid-column:span 4}
+#keys svg{width:22px;height:22px;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#keys button:active{background:var(--held)}
+#keys button[aria-pressed=true]{background:var(--accent);color:var(--ink)}
+@media (pointer:coarse){.pane .xterm{padding:4px}#app{--status:20px}#status .size,#status .font{display:none}#pop,#popAll{display:none}#keys{display:grid}.nokeys #keys{display:none}.tab .x{opacity:1;width:32px;height:36px;margin-right:2px}.item{height:40px}.item .act,.item:hover .act,.item:focus-within .act{display:none}.item .cont,.item:hover .cont,.item:focus-within .cont{display:grid;width:auto;padding:0 10px}.item:hover .live,.item:focus-within .live,.item .live{display:flex;padding-right:14px}}
+@media (max-width:700px){
+  #menu,#editor,#adder,#devicer,#switcher,#settings{width:100%;max-width:none;max-height:85dvh;margin:auto 0 0;border-width:1px 0 0;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  #menu[open],#editor[open],#adder[open],#devicer[open],#switcher[open],#settings[open]{animation:sheet .2s ease-out}
+  #menu h2,#editor h2,#adder h2,#devicer h2,#switcher h2,#settings h2{position:sticky;top:0;z-index:2;background:var(--bar);margin:-16px -16px 4px;padding:26px 16px 10px;touch-action:none}
+  #menu h2::before,#editor h2::before,#adder h2::before,#devicer h2::before,#switcher h2::before,#settings h2::before{content:"";position:absolute;top:9px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--muted)}
+  #folders button{min-height:44px}
+  .project{min-height:56px}.seg button{height:42px}.chips button{height:40px;padding:0 16px;border-radius:20px}
+  #menu .foot .btn,#editor .foot .btn,#adder .foot .btn,#devicer .foot .btn,#switcher .foot .btn,#settings .foot .btn{flex:1;margin:0;padding:0 8px;min-height:46px}
+  /* One slim bar below the terminal holds everything, so the terminal starts at the very top.
+     Tabs are icons that overlap like a stack of cards: each covers the end of the one before it, and the open one lies on top with its name. */
+  :root{--bh:38px}
+  #app:not(.pop),#app.noside:not(.pop){grid:"panes" minmax(0,1fr) "bar" var(--bh) "keys" auto / minmax(0,1fr)}
+  #app.nokeys:not(.pop){padding-bottom:env(safe-area-inset-bottom);background:var(--side)}
+  #app:not(.pop) #status{display:none}
+  #bar{border-top:1px solid var(--line);border-bottom:0}
+  #tabs{flex:1;gap:0}
+  .tab{min-width:47px;max-width:none;outline:2px solid var(--side);background:color-mix(in srgb,var(--text) 9%,var(--side))}
+  .tab[data-on]{z-index:1;max-width:140px}
+  .tab[data-on]+.tab{padding-left:8px}
+  .tab:not([data-on]) .pick{justify-content:flex-start;padding-right:14px}
+  .tab .pick{justify-content:center;min-width:36px;padding:0 8px;font-size:13px}
+  .tab .glyph{display:flex;align-items:center;gap:3px;width:auto}
+  .tab .glyph svg{flex:none;width:17px;height:17px}
+  /* A tab that isn't open: the project's letters beside the icon, the device's below them. The next tab never covers these. */
+  .tab:not([data-on]) .glyph[data-n]::after{content:attr(data-n);min-width:14px;margin-bottom:10px;color:var(--text);font-size:11.5px;font-weight:700;line-height:13px}
+  .tab:not([data-on]) .glyph[data-n] svg{clip-path:none}
+  .tab:not([data-on]) .pick .name,.tab:not([data-on]) .x{display:none}
+  .glyph[data-device]::before{left:10px;top:8px}
+  .tab:not([data-on]) .glyph[data-n]{gap:3px;margin-right:0}
+  .tab:not([data-on]) .glyph[data-n]::before{left:18px;top:13px;color:var(--soft);font-size:9px;line-height:10px}
+  .tab[data-on] .pick{gap:7px;padding:0 0 0 9px;font-weight:600}
+  .tab[data-on] .x{width:28px;height:30px;margin:0;color:var(--soft)}
+  #bar .icon{width:38px;height:30px;margin:0 1px;color:var(--soft)}
+  #bar .icon svg{width:17px;height:17px}
+  #all{padding:0 5px}
+  #all b{min-width:23px;height:20px;border-color:var(--muted)}
+  #side header{height:46px}
+  .sideButton{height:44px}
+  #sideFoot{padding-bottom:calc(4px + env(safe-area-inset-bottom))}
+  #sideGrip{display:none}
+  #side{position:fixed;inset:0 auto 0 0;z-index:20;width:min(300px,86vw)}
+  #app:not(.noside):not(.pop)::after{content:"";position:fixed;inset:0;z-index:19;background:#0009}
+}
+/* Keyboard open on a phone: the terminal needs the room more than the status bar does. */
+@media (pointer:coarse) and (max-height:480px){#status{display:none}#app.pop{grid-template-rows:minmax(0,1fr) 0 auto}}
+[data-held].tab{background:var(--held);color:var(--text)}
+dialog{width:min(460px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;overflow:auto;color:var(--text);background:var(--bar);border:1px solid var(--line);border-radius:10px}
+dialog{overscroll-behavior:contain}
+dialog::backdrop{background:#0006}
+dialog>*{padding:16px}
+h2{margin:0 0 12px;font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.chips:empty{display:none}
+.chips button{height:30px;padding:0 12px;border:1px solid var(--line);border-radius:15px;color:var(--soft)}
+.chips button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+#projects{min-height:56px}
+#projects h3{margin:12px 0 2px;color:var(--muted)}
+.hint{margin:0 0 12px;color:var(--muted)}
+.chips .new{border-style:dashed}
+#projects p{margin:8px 0;color:var(--muted)}
+.project .glyph{align-self:center;width:36px;padding-left:4px}
+.project .glyph svg{width:20px;height:20px}
+.chips button{display:flex;align-items:center;justify-content:center;gap:7px}
+.chips .glyph{color:inherit}
+.info{display:flex;align-items:center;min-height:28px;margin:0;color:var(--muted)}
+.info[hidden]{display:none}
+.info span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#folders{height:252px;margin:-4px 0 8px;scroll-padding-top:38px;overflow-y:auto;border:1px solid var(--line);border-radius:6px;background:var(--bg);scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#folders button{display:flex;align-items:center;gap:10px;width:calc(100% - 8px);margin:0 4px;min-height:36px;padding:0 12px;color:var(--text);text-align:left}
+@media (hover:hover){#folders button:hover{background:var(--raise)}}
+#folders button span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#folders .head{position:sticky;top:0;z-index:1;display:flex;align-items:center;min-height:36px;padding-left:12px;background:var(--bar);border-bottom:1px solid var(--line);color:var(--soft)}
+#folders .head span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#folders .head button{flex:none;width:auto;margin:0;gap:6px;color:var(--text)}
+#folders [data-on]{background:var(--on)}
+#folders b{color:var(--accent);font-weight:650}
+#where{margin:0 0 14px;color:var(--soft);overflow-wrap:anywhere}
+#where b{color:var(--text);font-weight:650}
+#where.no{color:var(--text)}
+#folders .more{color:var(--muted)}
+#folders p{margin:10px 12px;color:var(--muted)}
+.newrow{display:flex;align-items:center;width:100%;min-height:44px;color:var(--soft)}
+@media (hover:hover){.newrow:hover{background:var(--raise)}}
+.newrow .plus{width:36px;padding-left:4px;margin-right:8px;font-size:18px;text-align:center}
+#menu .foot,#switcher .foot,#settings .foot{position:sticky;bottom:0;margin:8px -16px -16px;padding:12px 16px;background:var(--bar);border-top:1px solid var(--line)}
+dialog{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#containers p{margin:4px 0;color:var(--muted)}
+h3{margin:14px 0 6px;font-size:13px;color:var(--soft)}
+.project .in{flex:1;min-width:0;padding:8px}
+.project .in span{display:block;color:var(--muted)}
+.project{display:flex}
+.project[hidden]{display:none}
+@media (hover:hover){.project:hover{background:var(--raise)}}
+.open{flex:1;min-width:0;padding:8px;text-align:left}
+.open span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px}
+.project .cont{flex:none;align-self:center;color:var(--accent)}
+.edit{flex:none;padding:0 12px;color:var(--muted)}
+@media (hover:hover){.edit:hover{color:var(--text)}}
+.err{margin:12px 0 0;color:var(--bad);overflow-wrap:anywhere}
+.err:empty{display:none}
+label{display:block;margin-bottom:12px;color:var(--soft)}
+input,select{display:block;width:100%;height:40px;margin-top:4px;padding:0 10px;font-size:16px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px}
+.mono{font-family:ui-monospace,monospace}
+.foot{margin-top:16px}
+.foot .left{margin-right:auto}
+/* Everything that can be pointed at, pressed or selected has the same rounded corners, a little in from the edges. */
+.icon,#all,.open,.newrow,.item,.item .act,.sideButton,#folders button,#keys button,.edit,.tab .pick,.tab .x,.pane .head button,.project .x{border-radius:8px}
+.tab .x,.item .act{border-radius:6px}
+.icon,#all,.open,.newrow,.item,.project .in,.sideButton,#folders button,#keys button,.edit{transition:background-color .25s}
+.icon:active,#all:active,.tab .pick:active,.tab .x:active,.btn:active,.card:active,.chips button:active,.open:active,.newrow:active,.item:active,.sideButton:active,#folders button:active,.edit:active{background-color:var(--press);transition-duration:.06s}
+/* Things you pick up (springs.js) float above the rest. */
+#bar,#bar .icon,#all{touch-action:none} /* a swipe that starts on these must not become the browser's Back */
+#tabs,#tabs *{touch-action:pan-x pan-y} #tabs{overscroll-behavior:contain} /* a swipe scrolls the tabs; holding one picks it up */
+#tabs,#tabList,#places,#devices{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#tabList,#places{position:relative}
+.lift{position:fixed;z-index:50;top:0;left:0;margin:0;pointer-events:none}
+[data-held]{z-index:5;cursor:grabbing}
+.tab[data-held],.tab[data-on][data-held],:is(#tabList,.lift) [data-held],.chips [data-held]{background:var(--held);outline:1.5px solid var(--accent);outline-offset:-1px}
+[data-going]{opacity:.4}
+@keyframes sheet{from{translate:0 100%}}
+@keyframes pop{from{opacity:0}}
+dialog[open]{animation:pop .12s ease-out}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <nav id="side" aria-label="Projects"><header>Projects<button class="icon" id="newSide" aria-label="New project" title="New project"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></header><div id="tree"></div><div id="sideFoot"><button class="sideButton" id="install" hidden><svg viewBox="0 0 16 16"><path d="M8 2.500v7.500M4.800 7L8 10.200 11.200 7M2.500 10.500v3h11v-3"/></svg>Install app</button><button class="sideButton" id="settingsButton"><svg viewBox="0 0 16 16"><path d="M2 4.500h6.500M12 4.500h2M2 11.500h2M7.500 11.500H14"/><circle cx="10.250" cy="4.500" r="1.750"/><circle cx="5.750" cy="11.500" r="1.750"/></svg>Settings</button></div><div id="sideGrip" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" title="Drag to resize, double-click to reset" tabindex="0"></div></nav>
+  <div id="bar"><button class="icon" id="toggle" aria-label="Show or hide projects" title="Show or hide projects"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.5 3v10"/></svg></button><div id="tabs"></div><button id="all" aria-haspopup="dialog"><b></b></button><button class="icon" id="add" aria-label="New tab" title="New tab"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button><button class="icon" id="popAll"><svg viewBox="0 0 16 16"><rect x="2" y="2.500" width="7.500" height="6" rx="1"/><path d="M12 5.500h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H6.500a1 1 0 0 1-1-1V11"/></svg></button><button class="icon" id="pop" aria-label="Open this tab in its own window" title="Open this tab in its own window" hidden><svg viewBox="0 0 16 16"><path d="M7 3.500H3.500v9h9V9M9.500 3h3.500v3.500M13 3L7.500 8.500"/></svg></button></div>
+  <div id="panes"><div id="drop" hidden></div></div>
+  <div id="keys" aria-label="Extra keys"></div>
+  <footer id="status"></footer>
+</div>
+<dialog id="menu"><div>
+  <h2>New tab</h2>
+  <h3>Device</h3>
+  <div class="chips" id="devices"></div>
+  <p class="info" id="deviceNote" hidden><span></span><button class="edit" id="removeDevice">Remove</button></p>
+  <h3>Project</h3>
+  <div class="chips" id="places"></div>
+  <p class="info" id="placeNote"><span class="mono"></span><button class="edit" id="editPlace">Edit</button></p>
+  <h3>Open</h3>
+  <div id="projects"></div>
+  <p class="err" id="menuErr" role="alert"></p>
+  <div class="row foot"><button class="btn left" id="cancelMenu">Cancel</button></div>
+</div></dialog>
+<dialog id="settings"><div>
+  <h2 tabindex="-1" autofocus style="outline:none">Settings</h2>
+  <div id="themes"></div>
+  <div class="row foot"><button class="btn" id="signOut">Sign out</button><button class="btn main" id="settingsClose">Done</button></div>
+</div></dialog>
+<dialog id="installer"><div>
+  <h2 tabindex="-1" autofocus style="outline:none">Install Termy</h2>
+  <p id="installHow" style="margin:0"></p>
+  <div class="row foot"><button class="btn main" id="installClose">Done</button></div>
+</div></dialog>
+<dialog id="switcher"><div>
+  <h2>Open tabs</h2>
+  <div id="tabList"></div>
+  <div class="row foot"><button class="btn left" id="switcherClose">Cancel</button><button class="btn main" id="switcherNew">New tab</button></div>
+</div></dialog>
+<dialog id="editor"><form>
+  <h2 id="editorTitle"></h2>
+  <label>Device<select name="device"></select></label>
+  <label>Folder<input class="mono" name="path" placeholder="~/space/niyu" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <div id="folders" aria-label="Folders"></div>
+  <p id="where" role="status"></p>
+  <label>Name (optional)<input name="name" maxlength="40" autocomplete="off"></label>
+  <p class="err" id="editorErr" role="alert"></p>
+  <div class="row foot"><button type="button" class="btn left" id="remove">Delete</button><button type="button" class="btn" id="cancelEdit">Cancel</button><button class="btn main">Save</button></div>
+</form></dialog>
+<dialog id="adder"><form>
+  <h2>New command</h2>
+  <p class="hint" id="adderOn"></p>
+  <label>Name<input name="name" maxlength="40" required autocomplete="off"></label>
+  <label>Command<input class="mono" name="command" placeholder="claude --model opus" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <p class="err" id="adderErr" role="alert"></p>
+  <div class="row foot"><button type="button" class="btn left" id="adderBack">Back</button><button class="btn main">Add</button></div>
+</form></dialog>
+<dialog id="devicer"><div>
+  <h2>Add device</h2>
+  <h3>A container on</h3>
+  <div class="chips" id="hosts"></div>
+  <div id="containers"></div>
+  <h3>Another computer</h3>
+  <form>
+    <label>Name<input name="name" maxlength="40" required autocomplete="off"></label>
+    <label>Address<input class="mono" name="ssh" placeholder="user@192.168.1.20" required autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <p class="err" id="devicerErr" role="alert"></p>
+    <div class="row foot"><button type="button" class="btn left" id="devicerBack">Back</button><button class="btn main">Add</button></div>
+  </form>
+</div></dialog>
+<dialog id="ask"><div><p id="askText" style="margin:0"></p><div class="row foot"><button class="btn" id="askNo">Keep it</button><button class="btn main" id="askYes">Close tab</button></div></div></dialog>
+<script src="/xterm.js"></script><script src="/fit.js"></script><script src="/icons.js"></script><script src="/springs.js"></script><script src="/links.js"></script><script src="/app.js"></script>
+</body>
+</html>

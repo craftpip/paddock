@@ -1,0 +1,9 @@
+{
+  "port": 8310,
+  "devices": [
+    {"id": "server", "name": "Server", "local": true, "icon": "server"},
+    {"id": "desktop", "name": "Desktop", "ssh": "you@192.168.1.10", "icon": "desktop"},
+    {"id": "pi", "name": "Pi", "ssh": "pi@192.168.1.11", "icon": "pi"},
+    {"id": "laptop", "name": "Laptop", "ssh": "you@localhost", "port": 2222, "hostKeyAlias": "laptop", "icon": "laptop"}
+  ]
+}
