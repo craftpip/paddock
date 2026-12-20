@@ -5,81 +5,199 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Termy: terminals on all your devices, in one web page</title>
 <meta name="description" content="Open source. Start a coding agent or a shell on any computer you own, and carry on from your phone.">
+<meta name="theme-color" content="#e98b62">
 <meta property="og:title" content="Termy"><meta property="og:description" content="Terminals on all your devices, as tabs in one web page.">
 <meta property="og:image" content="https://craftpip.github.io/termy/img/og.png"><meta property="og:url" content="https://craftpip.github.io/termy/"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="img/icon.png">
+<link rel="preload" href="font/geist.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-:root{color-scheme:dark;--bg:#0b111a;--side:#111922;--line:#22303e;--text:#e8f1f6;--soft:#a3b5c4;--accent:#6fb6ec;--green:#7fd08a;--mono:ui-monospace,"JetBrains Mono","SF Mono",Menlo,Consolas,monospace}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 system-ui,sans-serif}
-a{color:var(--accent);text-underline-offset:3px}img{display:block;max-width:100%;height:auto}
-.in{max-width:1280px;margin:0 auto;padding:0 20px}
-header{position:sticky;top:0;z-index:1;background:var(--side);border-bottom:1px solid var(--line)}
-header .in{display:flex;align-items:center;gap:6px;height:52px}
-header a{padding:6px 12px;border-radius:8px;color:var(--soft);text-decoration:none;font-size:15px}header a:hover{color:var(--text);background:#1c2834}
-header .name{display:flex;align-items:center;gap:8px;margin-right:auto;padding-left:0;color:var(--text);font-weight:650}header .name:hover{background:none}
-h1{max-width:16ch;margin:72px 0 16px;font-size:clamp(34px,6vw,58px);line-height:1.08;letter-spacing:-.025em;text-wrap:balance}
-h2{margin:0 0 10px;font-size:clamp(24px,3.4vw,32px);line-height:1.2;letter-spacing:-.015em;text-wrap:balance}
-p{max-width:62ch;margin:0 0 14px;color:var(--soft)}.lead{font-size:20px}
-.go{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0 44px}.go a{padding:11px 20px;border:1px solid var(--line);border-radius:8px;color:var(--text);text-decoration:none;font-weight:600}.go a:first-child{color:#08121c;background:var(--accent);border-color:var(--accent)}
-.shot{border:1px solid var(--line);border-radius:10px;overflow:hidden}
-section{padding:84px 0 0}
-.shot{width:100%}picture{display:block}
-.phones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:30px}.phones .shot{border-radius:22px}
-.wide{max-width:980px;margin-top:30px}
-/* on a phone the pictures stay as large as the screen: swipe through them */
-@media (max-width:760px){.phones{display:flex;gap:14px;margin:24px -20px 0;padding:0 20px 8px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:20px;scrollbar-width:none}.phones .shot{flex:none;width:82vw;scroll-snap-align:start}.phones .first{display:none}}
-dl{display:grid;gap:26px 40px;margin:26px 0 0}dt{font-weight:650}dd{margin:2px 0 0;color:var(--soft)}
-pre{margin:18px 0;padding:18px 20px;overflow-x:auto;background:var(--side);border:1px solid var(--line);border-radius:10px;font:15px/1.75 var(--mono)}pre i{color:var(--soft);font-style:normal}pre b{color:var(--green);font-weight:400;user-select:none}
-code{font:.9em var(--mono);color:var(--text)}
-.note{padding:18px 20px;border:1px solid #5b4a26;border-radius:10px;background:#1d1a12}.note p{margin:0;color:#e6d7b4}
-footer{margin-top:90px;padding:26px 0 40px;border-top:1px solid var(--line);color:var(--soft);font-size:15px}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-@media (min-width:800px){dl{grid-template-columns:1fr 1fr}}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@font-face{font-family:Geist;src:url(font/geist.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Geist Mono";src:url(font/geist-mono.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:dark;--ink:#0b111a;--deep:#0b111a;--side:#111922;--line:#22303e;--text:#e8f1f6;--soft:#a3b5c4;
+  --claude:#e98b62;--codex:#57c79f;--opencode:#b39af2;--shell:#72b8ee;--pale:#e6edf1;--mono:"Geist Mono",ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}html{scroll-behavior:smooth}
+body{margin:0;background:var(--deep);color:var(--text);font:17px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+img{display:block;max-width:100%;height:auto}a{color:inherit;text-underline-offset:3px}button,input{font:inherit;color:inherit}
+svg{display:block;width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.4}svg[hidden]{display:none}svg.f{fill:currentColor;stroke:none}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+.in{width:min(1240px,100% - 2*max(5vw,18px));margin-inline:auto}
+h1,h2{margin:0;font-weight:640;letter-spacing:-.04em;text-wrap:balance}
+h1{font-size:clamp(42px,5.7vw,80px);line-height:.98}h2{font-size:clamp(34px,4.8vw,64px);line-height:1}
+h3{margin:0 0 6px;font-size:22px;font-weight:620;letter-spacing:-.02em;line-height:1.2}
+p{margin:0;max-width:56ch;text-wrap:pretty}
+
+/* the first screen: its ground is the colour of the open agent */
+.top{--c:var(--claude);position:relative;background:var(--c);color:var(--ink);transition:background-color .5s}
+nav{display:flex;align-items:center;gap:8px;padding:18px 0}
+nav a{padding:10px 14px;border-radius:10px;font-weight:560;text-decoration:none}nav a:hover{background:#0b111a1c}
+nav .name{display:flex;align-items:center;gap:9px;margin:0 auto 0 -14px;font-size:20px;font-weight:680;letter-spacing:-.02em}nav .name:hover{background:none}nav .name svg{font-size:25px;stroke-width:2}
+.say{display:grid;gap:22px 60px;align-items:end;padding:clamp(26px,4.4vw,60px) 0 clamp(30px,3.6vw,50px)}
+.say p{font-size:19px;line-height:1.45;font-weight:470}
+.go{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.go a{display:flex;align-items:center;min-height:50px;padding:0 22px;border-radius:12px;font-weight:600;text-decoration:none;border:2px solid var(--ink)}
+.go a:first-child{background:var(--ink);color:#fff}.go a:hover{background:#0b111a1c}.go a:first-child:hover{background:#22303e}
+
+.stage{position:relative;padding-bottom:76px}
+.win,.tel{background:var(--deep);color:var(--text);overflow:hidden}
+.win{height:clamp(380px,38vw,520px);display:flex;flex-direction:column;border-radius:16px;margin-right:clamp(0px,9vw,120px)}
+.tabs{display:flex;flex:none;gap:5px;padding:8px;background:var(--side);border-bottom:1px solid var(--line)}
+.tabs button{position:relative;display:flex;align-items:center;gap:9px;height:40px;padding:0 16px;border:0;border-radius:9px;background:#1b2530;color:var(--soft);font-size:15px;cursor:pointer;overflow:hidden}
+.tabs button>*{position:relative}.tabs svg{font-size:17px;color:var(--t)}
+.tabs button::before{content:"";position:absolute;inset:-90% -20%;background:radial-gradient(closest-side,var(--t),transparent);opacity:.38;animation:drift var(--p,3s) ease-in-out infinite alternate}
+.tabs button[aria-selected=true]{background:#d4dde4;color:var(--ink);font-weight:620}.tabs button[aria-selected=true] svg{color:color-mix(in srgb,#000 28%,var(--t))}
+.tabs .idle::before{display:none}.tabs button:focus-visible{outline-color:#fff;outline-offset:-3px}
+@keyframes drift{from{translate:-34% 6%}to{translate:34% -6%}}
+.mid{display:flex;flex:1;min-height:0}
+.list{flex:none;width:214px;padding:14px 10px;background:var(--side);border-right:1px solid var(--line);color:#8ba0b1;font-size:15px}
+.list b{display:flex;align-items:center;gap:9px;padding:5px 10px;font-weight:460}.list b svg{font-size:16px}
+.list span{display:flex;justify-content:space-between;align-items:center;height:34px;margin-bottom:8px;padding:0 10px 0 35px;border-radius:8px;color:var(--soft)}.list span svg{color:var(--t)}.list .on{background:color-mix(in srgb,var(--c) 24%,var(--side));color:#fff}
+.term{position:relative;flex:1;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;padding:18px 28px;font:clamp(15px,1.25vw,17.5px)/1.55 var(--mono)}
+.term .out{white-space:pre-wrap;overflow-wrap:anywhere}.term .out div{min-height:1.6em}
+.ask{display:flex;margin-top:14px;padding:11px 0;border-block:1px solid #3b4a59;white-space:pre}.ask::before{content:"› ";color:var(--c)}
+.ask span{overflow:hidden;white-space:pre}.ask i{flex:none;width:.6em;height:1.35em;margin-top:.1em;background:var(--text);animation:blink 1.1s steps(1) infinite}@keyframes blink{55%{opacity:0}}
+.ask em{overflow:hidden;color:#8296a7;font-style:normal;white-space:nowrap;text-overflow:ellipsis;padding-left:.5em}
+.win input{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;opacity:0;font-size:16px;cursor:text}.win .term:focus-within{box-shadow:inset 0 0 0 3px var(--c)}
+.bar{display:flex;flex:none;height:26px;background:var(--side);border-top:1px solid var(--line);color:var(--soft);font-size:13px;line-height:25px}
+.bar b{padding:0 20px 0 14px;background:var(--c);color:var(--ink);font-weight:620;transition:background-color .5s;clip-path:polygon(0 0,calc(100% - 8px) 0,100% 50%,calc(100% - 8px) 100%,0 100%)}.bar span{padding:0 12px}
+.tel{position:absolute;right:0;bottom:30px;width:clamp(190px,22vw,268px);aspect-ratio:9/18.5;display:flex;flex-direction:column;border:8px solid #05080c;border-radius:36px;outline:2px solid #ffffff2e;outline-offset:-3px}
+.tel .term{padding:22px 12px 8px;font-size:clamp(10px,.92vw,12px);line-height:1.5}.tel .ask{padding:7px 0;margin-top:9px}
+.tel .dock{display:flex;flex:none;gap:4px;padding:7px 8px 13px;background:var(--side);border-top:1px solid var(--line)}
+.dock span{display:grid;place-items:center;flex:1;height:30px;border-radius:8px;background:#1b2530;color:var(--t);font-size:15px}.dock .on{flex:2;background:#d4dde4;color:color-mix(in srgb,#000 28%,var(--t))}
+.g{color:#7fd08a}.r{color:#f08a7c}.d{color:#8ba0b1}.y{color:#f0c060}.k{color:var(--c)}.add{background:#12351f;color:#c5efcd}.del{background:#421a1a;color:#f5c6bf}.out b{font-weight:640}
+
+section{padding:clamp(72px,9vw,132px) 0}
+.lead{margin-top:18px;font-size:19px;line-height:1.5}
+.shot{width:100%;border-radius:14px}
+.real{padding-bottom:clamp(40px,5vw,72px)}.real .shot{margin-top:clamp(28px,4vw,52px);outline:1px solid var(--line)}
+.real p,.hand p{color:var(--soft)}
+
+/* phones */
+.hand ul{display:grid;gap:14px 24px;margin:34px 0 clamp(34px,4vw,56px);padding:0;list-style:none}.hand li{padding-top:14px;border-top:1px solid var(--line);color:var(--soft)}.hand li b{display:block;color:var(--text);font-size:19px;font-weight:600}
+.phones{display:flex;gap:24px}.phones img{flex:1;border-radius:26px;outline:1px solid #31414f}
+@media (min-width:860px){.hand ul{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:700px){.phones{margin-inline:calc(-1*max(5vw,18px));padding-inline:max(5vw,18px);overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:20px;scrollbar-width:none}.phones img{flex:none;width:78vw;scroll-snap-align:start}.phones img:first-child{display:none}}
+
+/* pick */
+.pick{background:var(--pale);color:var(--ink);padding-bottom:0;overflow:hidden}.pick p{color:#33424f}
+.pick .in{display:grid;gap:40px}
+.who{display:flex;flex-wrap:wrap;gap:10px;margin:28px 0 0;padding:0;list-style:none}.who li{display:flex;align-items:center;gap:9px;height:44px;padding:0 16px;border-radius:12px;background:var(--ink);color:var(--text);font-weight:540}.who svg{font-size:19px;color:var(--t)}
+.pick img{width:100%;border-radius:16px 16px 0 0;align-self:end}
+@media (min-width:1000px){.pick .in{grid-template-columns:5fr 7fr;gap:70px}.pick .txt{padding-bottom:110px;align-self:center}}
+
+/* what helps */
+.three{display:grid;gap:34px 24px;margin-top:clamp(34px,4vw,56px)}
+.pic{position:relative;height:250px;margin-bottom:20px;border-radius:18px;background:var(--f);overflow:hidden;color:var(--text);font:14px/1.6 var(--mono)}
+.three p{color:var(--soft)}
+.pic .t{position:absolute;display:flex;align-items:center;gap:12px;width:250px;height:58px;padding:0 20px;border-radius:14px;background:var(--ink);font:560 18px Geist,sans-serif;overflow:hidden}.pic .t>*{position:relative}.pic .t svg{font-size:22px;color:var(--t)}
+.pic .lit::before{content:"";position:absolute;inset:-90% -20%;background:radial-gradient(closest-side,var(--t),transparent);opacity:.6;animation:drift 2.6s ease-in-out infinite alternate}
+.pane{position:absolute;border-radius:12px;background:var(--ink);padding:14px 16px;white-space:pre}
+.photo{position:absolute;right:26px;bottom:-14px;width:176px;height:132px;border:8px solid #fff;border-radius:10px;background:#72b8ee;overflow:hidden;rotate:-4deg}.photo::before{content:"";position:absolute;left:24px;top:18px;width:34px;height:34px;border-radius:50%;background:#ffe3a3}.photo::after{content:"";position:absolute;inset:48px 0 0;background:#1d5f53;clip-path:polygon(0 70%,30% 18%,48% 55%,68% 0,100% 62%,100% 100%,0 100%)}
+.more{display:grid;gap:26px 24px;margin-top:56px;padding-top:34px;border-top:1px solid var(--line)}.more p{color:var(--soft)}
+@media (min-width:860px){.three,.more{grid-template-columns:repeat(3,1fr)}}
+
+/* install */
+.install{background:var(--shell);color:var(--ink)}
+.install .in{display:grid;gap:36px}
+.cmd{position:relative;border-radius:16px;background:var(--ink);color:var(--text)}
+pre{margin:0;padding:26px 26px 28px;overflow-x:auto;font:16px/1.9 var(--mono)}pre b{color:#7fd08a;font-weight:400;user-select:none}pre i{color:var(--soft);font-style:normal}
+.copy{display:block;width:100%;height:50px;border:0;border-top:1px solid var(--line);border-radius:0 0 16px 16px;background:var(--side);font-weight:580;cursor:pointer}.copy:hover{background:#1c2834}
+.note{margin-top:24px;padding-top:20px;border-top:2px solid var(--ink)}code{font-family:var(--mono);font-size:.92em}
+@media (min-width:1000px){.say{grid-template-columns:62fr 38fr}.install .in{grid-template-columns:5fr 7fr;gap:70px;align-items:center}}
+footer{display:flex;flex-wrap:wrap;gap:8px 28px;padding:34px 0 44px;color:var(--soft)}footer a:first-of-type{margin-left:auto}
+
+@media (max-width:1000px){.list{display:none}}
+@media (max-width:700px){.win{height:430px;margin-right:0}.term{padding:14px;font-size:13px}.win .term{padding-bottom:14px}.tabs{overflow-x:auto;scrollbar-width:none}.tabs button{flex:none;height:44px;padding:0 13px}.stage{padding-bottom:384px}.list{display:none}.tel{right:50%;translate:50% 0;width:196px;bottom:-40px}.tel .term{font-size:10.5px;padding:18px 10px 6px}.top{margin-bottom:56px}nav .hide{display:none}.bar .w{display:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
-<header><div class="in"><a class="name" href="#top"><img src="img/icon.png" width="24" height="24" alt="">Termy</a><a href="#install">Install</a><a href="https://github.com/craftpip/termy">GitHub</a></div></header>
-<main id="top">
-<div class="in">
-  <h1>All your terminals, in one web page</h1>
-  <p class="lead">Start a coding agent on your desktop, check on it from the sofa, answer it from your phone. Termy opens terminals on every computer you own, as tabs that never close by themselves.</p>
-  <div class="go"><a href="#install">Install Termy</a><a href="https://github.com/craftpip/termy">View the code</a></div>
-  <picture><source media="(max-width:760px)" srcset="img/phone.webp" width="1080" height="2160"><img class="shot" src="img/desktop.webp" width="2560" height="1720" alt="Termy with Claude, Codex, opencode, a shell and htop next to each other, tabs on top and projects at the side"></picture>
+<svg hidden><symbol id="i-claude" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/></symbol><symbol id="i-codex" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"/></symbol><symbol id="i-opencode" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M16 6H8v12h8V6zm4 16H4V2h16v20z"/></symbol><symbol id="i-gemini" viewBox="0 0 24 24"><g fill-rule="evenodd"><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z"></path></g></symbol><symbol id="i-agy" viewBox="0 0 16 16"><path d="M2 13.500C5.200 13.500 5 2.500 8 2.500s2.800 11 6 11c-2.500 0-3.500-3.500-6-3.500s-3.500 3.500-6 3.500z"/></symbol><symbol id="i-shell" viewBox="0 0 16 16"><rect x="1.500" y="2.500" width="13" height="11" rx="1.500"/><path d="M4.500 6l2.200 2-2.200 2M8.500 10.200h3"/></symbol></svg>
+<div class="top" id="top">
+  <div class="in">
+    <nav aria-label="Main"><a class="name" href="#top"><svg viewBox="0 0 16 16"><path d="M3 4.500l3.500 3.500L3 11.500M8.500 11.500H13"/></svg>Termy</a><a class="hide" href="#phone">On a phone</a><a href="#install">Install</a><a href="https://github.com/craftpip/termy">GitHub</a></nav>
+    <div class="say">
+      <h1>All your terminals, in one web page</h1>
+      <div><p>Start a coding agent on your desktop, check on it from the sofa, answer it from your phone. The tabs stay open on every computer you own.</p>
+      <div class="go"><a href="#install">Install Termy</a><a href="https://github.com/craftpip/termy">View the code</a></div></div>
+    </div>
+    <div class="stage">
+      <div class="win">
+        <div class="tabs" role="tablist" aria-label="Try the tabs"><button role="tab" type="button" data-k="claude" aria-controls="big" aria-selected="true" tabindex="0" style="--t:var(--claude);--p:2.4s"><svg class="f" aria-hidden="true"><use href="#i-claude"/></svg><span>shop</span></button><button role="tab" type="button" data-k="codex" aria-controls="big" aria-selected="false" tabindex="-1" style="--t:var(--codex);--p:3.0999999999999996s"><svg class="f" aria-hidden="true"><use href="#i-codex"/></svg><span>weather</span></button><button role="tab" type="button" data-k="opencode" aria-controls="big" aria-selected="false" tabindex="-1" class="idle" style="--t:var(--opencode);--p:3.8s"><svg class="f" aria-hidden="true"><use href="#i-opencode"/></svg><span>notes</span></button><button role="tab" type="button" data-k="shell" aria-controls="big" aria-selected="false" tabindex="-1" class="idle" style="--t:var(--shell);--p:4.5s"><svg aria-hidden="true"><use href="#i-shell"/></svg><span>Shell</span></button></div>
+        <div class="mid"><div class="list" aria-hidden="true"><b><svg aria-hidden="true" viewBox="0 0 16 16"><rect x="1.500" y="2.500" width="13" height="8.500" rx="1"/><path d="M8 11v2.500M5 13.500h6"/></svg>Desktop</b><span data-k="claude" class="on" style="--t:var(--claude)">shop<svg class="f" aria-hidden="true"><use href="#i-claude"/></svg></span><b><svg aria-hidden="true" viewBox="0 0 16 16"><rect x="2" y="2.500" width="12" height="4.500" rx="1"/><rect x="2" y="9" width="12" height="4.500" rx="1"/><path d="M4.500 4.750h.1M4.500 11.250h.1M8 4.750h3.500M8 11.250h3.500"/></svg>Server</b><span data-k="codex" style="--t:var(--codex)">weather<svg class="f" aria-hidden="true"><use href="#i-codex"/></svg></span><b><svg aria-hidden="true" viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="7.500" rx="1"/><path d="M1 13h14"/></svg>Laptop</b><span data-k="opencode" style="--t:var(--opencode)">notes<svg class="f" aria-hidden="true"><use href="#i-opencode"/></svg></span><b><svg aria-hidden="true" viewBox="0 0 24 24" class="f"><path fill-rule="evenodd" d="m19.8955 10.8961-.1726-.3028c.0068-2.1746-1.0022-3.061-2.1788-3.7348.356-.0938.7237-.1711.8245-.6182.6118-.1566.7397-.4398.8011-.7398.16-.1066.6955-.4061.6394-.9211.2998-.2069.4669-.4725.3819-.8487.3222-.3515.407-.6419.2702-.9096.3868-.4805.2152-.7295.05-.9817.2897-.5254.0341-1.0887-.7758-.9944-.3221-.4733-1.0244-.3659-1.133-.3637-.1215-.1519-.2819-.2821-.7755-.219-.3197-.2851-.6771-.2364-1.0458-.0964-.4378-.3403-.7275-.0675-1.0584.0356-.53-.1706-.6513.0631-.9117.1583-.5781-.1203-.7538.1416-1.0309.4182l-.3224-.0063c-.8719.5061-1.305 1.5366-1.4585 2.0664-.1536-.5299-.5858-1.5604-1.4575-2.0664l-.3223.0063C9.942.5014 9.7663.2394 9.1883.3597 8.9279.2646 8.807.0309 8.2766.2015c-.2172-.0677-.417-.2084-.6522-.2012l.0004.0002C7.5017.0041 7.369.049 7.2185.166c-.3688-.1401-.7262-.1887-1.0459.0964-.4936-.0631-.654.0671-.7756.219C5.2887.4791 4.5862.3717 4.264.845c-.8096-.0943-1.0655.4691-.7756.9944-.1653.2521-.3366.5013.05.9819-.1367.2677-.0519.5581.2703.9096-.085.3763.0822.6418.3819.8487-.0561.515.4795.8144.6394.9211.0614.3001.1894.5832.8011.7398.1008.4472.4685.5244.8245.6183-1.1766.6737-2.1856 1.56-2.1788 3.7348l-.1724.3028c-1.3491.8082-2.5629 3.4056-.6648 5.5167.124.6609.3319 1.1355.5171 1.6609.2769 2.117 2.0841 3.1082 2.5608 3.2255.6984.524 1.4423 1.0212 2.449 1.3696.949.964 1.977 1.3314 3.0107 1.3308.0152 0 .0306.0002.0457 0 1.0337.0006 2.0618-.3668 3.0107-1.3308 1.0067-.3483 1.7506-.8456 2.4491-1.3696.4766-.1173 2.2838-1.1085 2.5607-3.2255.1851-.5253.3931-1 .517-1.6609 1.8981-2.1113.6843-4.7089-.6649-5.517zm-1.0386-.3715c-.0704.8759-4.6354-3.0504-3.8472-3.1808 2.1391-.3558 3.9191.896 3.8472 3.1808zm-2.0155 4.3649c-1.1481.7409-2.8025.2626-3.6953-1.0681-.8928-1.3306-.6858-3.0101.4623-3.7509 1.1481-.7409 2.8025-.2627 3.6953 1.068.8927 1.3307.6858 3.0101-.4623 3.751zM13.6591 1.3721c.0396.1967.0843.321.1354.3577.2537-.272.4611-.5506.7878-.8123.0011.1537-.0776.3205.1169.4425.1752-.2356.4119-.4459.7263-.6244-.1514.2611-.026.3404.0554.4486.24-.2059.4681-.4144.9109-.5759-.121.1474-.2902.2914-.1108.4607.2473-.1544.496-.3086 1.0833-.4183-.1323.1475-.4059.295-.2401.4426.3104-.1186.6539-.2047 1.034-.2546-.182.1496-.3337.2963-.1846.4122.3323-.1022.7899-.2398 1.2372-.1212l-.2832.2849c-.0314.0382.6623.0297 1.1202.0364-.167.2321-.3375.4562-.437.8548.0454.0459.2723.0204.4862 0-.2194.4618-.6004.5783-.6893.776.134.1015.32.075.5232.006-.158.3254-.4892.5484-.7509.8123.0662.047.1818.075.4555.0425-.2418.257-.5339.492-.8802.7032.0614.0708.2722.0681.4678.0727-.3136.3069-.7173.466-1.0955.6668.1885.1288.3234.0988.4678.097-.2676.2198-.7225.3342-1.1448.4668.0803.1249.1607.1589.3324.194-.447.2473-1.0873.1343-1.2679.2607.0435.1243.1665.2053.3139.2728-.7197.0418-2.6879-.0262-3.0652-1.5156.7367-.8094 2.0813-1.7593 4.394-2.934-1.7994.6022-3.4229 1.405-4.7817 2.5096-1.5978-.7436-.4965-2.6197.283-3.3645zm-1.6126 5.3718c1.1329-.0123 2.5356.8325 2.53 1.6286-.005.7027-.9851 1.2715-2.5213 1.2607-1.5043-.0177-2.5172-.7148-2.5137-1.3957.003-.5603 1.2282-1.5263 2.505-1.4936zm-5.7646-.6006c.1717-.0351.252-.0692.3323-.194-.4223-.1327-.8772-.247-1.1448-.4668.1444.0018.2792.0318.4678-.097-.3783-.2008-.782-.3599-1.0956-.6668.1955-.0048.4064-.002.4677-.0728-.3462-.2113-.6383-.4463-.8801-.7033.2738.0325.3893.0045.4555-.0425-.2617-.264-.593-.487-.7509-.8123.2032.069.3892.0954.5232-.006-.089-.1977-.47-.3142-.6894-.776.214.0204.4409.0459.4863 0-.0994-.3985-.2698-.6226-.4369-.8547.4579-.0067 1.1516.0018 1.1202-.0364l-.2831-.2849c.4472-.1186.9049.019 1.2371.1213.1492-.1159-.0026-.2626-.1847-.4123.3801.05.7236.1361 1.034.2547.1659-.1476-.1076-.2951-.24-.4426.5872.1097.8361.2639 1.0833.4183.1794-.1694.0103-.3133-.1108-.4607.4428.1615.6709.37.911.5759.0814-.1082.2068-.1875.0554-.4486.3143.1785.5511.3888.7263.6244.1945-.122.1159-.2888.1169-.4426.3267.2618.534.5404.7879.8124.0511-.0366.0959-.161.1354-.3577.7794.7448 1.8807 2.6208.2831 3.3646-1.3589-1.1039-2.9817-1.9064-4.78-2.5086 2.3115 1.174 3.6556 2.1239 4.392 2.9328-.3773 1.4895-2.3455 1.5575-3.0651 1.5157.1473-.0676.2703-.1485.3139-.2728-.1806-.1264-.8209-.0134-1.2679-.2607zm2.8175 1.1334c.7881.1304-3.7769 4.0567-3.8472 3.1809-.0719-2.2846 1.7079-3.5367 3.8472-3.1809zm-4.847 8.7567c-1.1094-.8789-1.4668-3.4529.5901-4.6097 1.2394-.3273.4184 5.051-.5901 4.6097zm4.2656 4.5989c-.6257.3719-2.1452.2187-3.2252-1.3095-.7283-1.2823-.6345-2.5872-.123-2.9705.7648-.4589 1.9464.1609 2.8559 1.2003.7923.9405 1.1536 2.5927.4923 3.0797zm-1.2415-5.6086c-1.1481-.7409-1.3551-2.4203-.4623-3.7511.8928-1.3307 2.5472-1.8089 3.6952-1.068 1.1481.7409 1.3551 2.4203.4623 3.7509-.8926 1.3308-2.5471 1.809-3.6952 1.0682zm4.7948 8.2279c-1.3763.0584-2.7258-1.1105-2.7081-1.5157-.0206-.594 1.6758-1.0578 2.782-1.0306 1.1131-.0479 2.6068.3531 2.6097.8851.0184.5166-1.3547 1.6838-2.6836 1.6612zm2.7584-5.8578c.0081 1.3899-1.226 2.5225-2.7562 2.5299-1.5302.0073-2.7773-1.1135-2.7854-2.5033v-.0265c-.008-1.3899 1.2259-2.5226 2.7562-2.5299 1.5302-.0073 2.7773 1.1134 2.7853 2.5033a.7794.7794 0 0 1 .0001.0265zm3.855 2.0029c-1.186 1.6208-2.7916 1.684-3.3896 1.2325-.6255-.5811-.148-2.3854.7094-3.3747v-.0003c.9812-1.0912 2.0302-1.8037 2.7609-1.2469.4919.4828.7805 2.3008-.0807 3.3894zm1.0724-3.4301c-1.0086.4413-1.8298-4.9372-.5901-4.61 2.0568 1.1569 1.6994 3.731.5901 4.61zm-.0256-8.3279h.2985v-.5304h.2986c.1502 0 .2053.0624.2262.2052.0152.1088.0113.2395.0477.3253h.2984c-.0533-.0763-.0515-.2358-.0571-.3213-.0097-.1373-.0513-.2796-.1977-.3176v-.0037c.1502-.061.2149-.1807.2149-.341 0-.2048-.1539-.3738-.3974-.3738h-.732v1.3573zm.2985-1.1255h.3269c.1333 0 .2054.0573.2054.188 0 .1369-.0721.1942-.2054.1942H20.03v-.3822zm-1.0337.4633c0 .7009.5682 1.2694 1.2695 1.2694s1.2695-.5684 1.2695-1.2694c0-.7013-.5683-1.2697-1.2695-1.2697-.7013 0-1.2695.5684-1.2695 1.2697zm2.3275 0c0 .5845-.4737 1.058-1.058 1.058s-1.058-.4735-1.058-1.058c0-.5849.4737-1.058 1.058-1.058s1.058.4731 1.058 1.058z"/></svg>Pi</b><span data-k="shell" style="--t:var(--shell)">home<svg aria-hidden="true"><use href="#i-shell"/></svg></span></div><div class="term" id="big" role="tabpanel" aria-label="Demo terminal"><div class="out"><div><span class="k">›</span> <b>Add discount codes to the cart</b></div><div></div><div><span class="g">●</span> <b>Edit</b> cart.js</div><div><span class="del">- total = sum;</span></div><div><span class="add">+ total = sum * (1 - off);</span></div><div></div><div><span class="g">●</span> <b>Run</b> node --test</div><div>  <span class="g">✔</span> a code takes 10% off</div><div>  <span class="g">✔</span> a wrong code does nothing</div><div></div><div>Codes work now. <b>Should an expired</b></div><div><b>one show a message?</b></div></div><div class="ask"><span></span><i></i><em>Type here and watch the phone</em></div><input id="say" aria-label="Type in the demo terminal" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="60"></div></div>
+        <div class="bar"><b id="who">Claude</b><span id="where">Desktop</span><span class="w" id="dir">~/code/shop</span></div>
+      </div>
+      <div class="tel" aria-hidden="true"><div class="term" id="small"><div class="out"><div><span class="k">›</span> <b>Add discount codes to the cart</b></div><div></div><div><span class="g">●</span> <b>Edit</b> cart.js</div><div><span class="del">- total = sum;</span></div><div><span class="add">+ total = sum * (1 - off);</span></div><div></div><div><span class="g">●</span> <b>Run</b> node --test</div><div>  <span class="g">✔</span> a code takes 10% off</div><div>  <span class="g">✔</span> a wrong code does nothing</div><div></div><div>Codes work now. <b>Should an expired</b></div><div><b>one show a message?</b></div></div><div class="ask"><span></span><i></i></div></div><div class="dock"><span data-k="claude" class="on" style="--t:var(--claude)"><svg class="f" aria-hidden="true"><use href="#i-claude"/></svg></span><span data-k="codex" style="--t:var(--codex)"><svg class="f" aria-hidden="true"><use href="#i-codex"/></svg></span><span data-k="opencode" style="--t:var(--opencode)"><svg class="f" aria-hidden="true"><use href="#i-opencode"/></svg></span><span data-k="shell" style="--t:var(--shell)"><svg aria-hidden="true"><use href="#i-shell"/></svg></span></div></div>
+    </div>
+  </div>
 </div>
-<section><div class="in">
+<main>
+<section class="real"><div class="in">
+  <h2>Everything you run, side by side</h2>
+  <p class="lead">Claude, Codex, opencode, a shell and htop, from three computers. Drag a tab onto a terminal to split the view.</p>
+  <picture><source media="(max-width:760px)" srcset="img/phone.webp" width="1080" height="2160"><img class="shot" src="img/desktop.webp" width="2560" height="1720" alt="Termy with Claude, Codex, opencode, a shell and htop next to each other, tabs on top and projects at the side"></picture>
+</div></section>
+<section class="hand" id="phone"><div class="in">
   <h2>A phone is enough</h2>
-  <p>The same tabs, live on every screen. What you type on one shows on the others.</p>
-  <p>Tap the terminal for a keyboard with the keys a phone lacks: Esc, Ctrl, Tab and the arrows. Swipe through the tabs, hold one to move it, pinch to change the text size.</p>
-  <div class="phones" tabindex="0" role="group" aria-label="Pictures of Termy on a phone"><img class="shot first" src="img/phone.webp" width="1080" height="2160" alt="Claude on a phone, after changing some code"><img class="shot" src="img/phone-keys.webp" width="1080" height="2160" alt="Codex on a phone, with two rows of extra keys"><img class="shot" src="img/phone-tabs.webp" width="1080" height="2160" alt="The list of open tabs"></div>
+  <ul><li><b>The keys a phone lacks</b>Esc, Ctrl, Tab and the arrows, right above the keyboard.</li><li><b>Made for thumbs</b>Swipe through the tabs, hold one to move it, pinch for larger text.</li><li><b>Live on every screen</b>What you type on one shows on the others.</li></ul>
+  <div class="phones" tabindex="0" role="group" aria-label="Pictures of Termy on a phone"><img src="img/phone.webp" width="1080" height="2160" loading="lazy" alt="Claude on a phone, after changing some code"><img src="img/phone-keys.webp" width="1080" height="2160" loading="lazy" alt="Codex on a phone, with two rows of extra keys"><img src="img/phone-tabs.webp" width="1080" height="2160" loading="lazy" alt="The list of open tabs"></div>
+</div></section>
+<section class="pick"><div class="in">
+  <div class="txt"><h2>Pick a device, a project, an agent</h2>
+  <p class="lead">Termy finds the agents installed on each device. A plain shell is always there, and so are your own commands. Continue takes you back to the last conversation.</p>
+  <ul class="who"><li style="--t:var(--claude)"><svg class="f" aria-hidden="true"><use href="#i-claude"/></svg>Claude</li><li style="--t:var(--codex)"><svg class="f" aria-hidden="true"><use href="#i-codex"/></svg>Codex</li><li style="--t:var(--opencode)"><svg class="f" aria-hidden="true"><use href="#i-opencode"/></svg>opencode</li><li style="--t:#7aa5ff"><svg class="f" aria-hidden="true"><use href="#i-gemini"/></svg>Gemini</li><li style="--t:#5fd08a"><svg aria-hidden="true"><use href="#i-agy"/></svg>Antigravity</li><li style="--t:var(--shell)"><svg aria-hidden="true"><use href="#i-shell"/></svg>Shell</li></ul></div>
+  <picture><source media="(max-width:760px)" srcset="img/phone-new.webp" width="1080" height="2160"><img src="img/new.webp" width="1976" height="1872" loading="lazy" alt="The New tab window, with devices, projects and the agents found"></picture>
 </div></section>
 <section><div class="in">
-  <h2>Pick a device, a project, an agent</h2>
-  <p>Termy looks on each device for the agents installed there: Claude, Codex, opencode, Gemini, Antigravity, Hermes and more. A plain shell is always there, and so are your own commands. <b>Continue</b> takes you back to the last conversation.</p>
-  <picture class="wide"><source media="(max-width:760px)" srcset="img/phone-new.webp" width="1080" height="2160"><img class="shot" src="img/new.webp" width="1976" height="1872" alt="The New tab window, with devices, projects and the agents found"></picture>
+  <h2>Walk away, nothing is lost</h2>
+  <p class="lead" style="color:var(--soft)">Sessions run in tmux on the device. Close the browser, lose the connection or update Termy: they keep going.</p>
+  <div class="three">
+    <div><div class="pic" style="--f:var(--codex)" aria-hidden="true"><div class="t lit" style="--t:var(--codex);left:34px;top:30px"><svg class="f" aria-hidden="true"><use href="#i-codex"/></svg><span>weather</span></div><div class="t" style="--t:var(--opencode);left:78px;top:98px"><svg class="f" aria-hidden="true"><use href="#i-opencode"/></svg><span>notes</span></div><div class="t lit" style="--t:var(--claude);left:34px;top:166px"><svg class="f" aria-hidden="true"><use href="#i-claude"/></svg><span>shop</span></div></div><h3>See who is busy</h3><p>A tab glows while the text in it keeps changing.</p></div>
+    <div><div class="pic" style="--f:var(--claude)" aria-hidden="true"><div class="pane" style="left:26px;right:26px;top:28px">I made one image for you:
+<u style="color:#72b8ee;text-underline-offset:4px">plans/cover.png</u></div><div class="photo"></div></div><h3>Open what the agent made</h3><p>Click a file name to see the picture, video or text, from whichever device it is on.</p></div>
+    <div><div class="pic" style="--f:var(--opencode)" aria-hidden="true"><div class="pane" style="left:26px;top:28px;width:calc(50% - 32px);bottom:28px"><span class="g">✔</span> cart
+<span class="g">✔</span> tax
+<span class="g">✔</span> codes
+<span class="d">3 passed</span></div><div class="pane" style="right:26px;top:28px;width:calc(50% - 32px);bottom:28px"><span class="y">GET</span> /
+<span class="y">GET</span> /cart
+<span class="y">GET</span> /pens
+<span class="y">PUT</span> /code</div></div><h3>Split it or pop it out</h3><p>Drop a tab on a terminal to see both, or drag it out for its own window.</p></div>
+  </div>
+  <div class="more"><div><h3>Paste images and files</h3><p>They are saved on the tab's device, and the path is typed for you.</p></div><div><h3>Containers too</h3><p>Add a Docker container as a device and open the agents inside it.</p></div><div><h3>Installs as an app</h3><p>On a phone or a computer, from an https address. With light and dark themes.</p></div></div>
 </div></section>
-<section><div class="in">
-  <h2>Small things that help</h2>
-  <dl>
-    <div><dt>Nothing is lost</dt><dd>Sessions run in tmux on the device. Close the browser, lose the connection or update Termy: they keep going.</dd></div>
-    <div><dt>See who is busy</dt><dd>A tab glows while the text in it keeps changing.</dd></div>
-    <div><dt>Split view and windows</dt><dd>Drag a tab onto a terminal to see both, or out of the page for its own window.</dd></div>
-    <div><dt>Paste images and files</dt><dd>They are saved on the tab's device, and the path is typed for you.</dd></div>
-    <div><dt>Containers too</dt><dd>Add a Docker container as a device and open the agents inside it.</dd></div>
-    <div><dt>Installs as an app</dt><dd>On a phone or a computer, from an https address. It comes with light and dark themes.</dd></div>
-  </dl>
-</div></section>
-<section id="install"><div class="in">
-  <h2>Install</h2>
-  <p>On one Linux machine that is always on, with Node 18 or newer. Your other devices need only <code>tmux</code> and SSH.</p>
-<pre tabindex="0"><b>$ </b>sudo apt install tmux curl build-essential python3
+<section class="install" id="install"><div class="in">
+  <div><h2>Running in three lines</h2>
+  <p class="lead">On one Linux machine that is always on, with Node 18 or newer. Your other devices need only <code>tmux</code> and SSH. It prints a password: open the address, sign in, and <a href="https://github.com/craftpip/termy#your-other-devices">add your other devices</a>.</p>
+  <p class="note"><b>Keep it at home.</b> Anyone who can sign in controls every device in Termy. It answers only your home network or VPN, and refuses requests that come through a public proxy.</p></div>
+  <div class="cmd"><pre tabindex="0" id="lines"><b>$ </b>sudo apt install tmux curl build-essential python3
 <b>$ </b>git clone https://github.com/craftpip/termy.git
 <b>$ </b>cd termy &amp;&amp; ./install.sh
-<i>Termy is running on port 8310.</i></pre>
-  <p>It prints a password. Open the address in a browser, sign in, and add your other devices as the <a href="https://github.com/craftpip/termy#your-other-devices">README</a> shows.</p>
-  <div class="note"><p><b>Keep it at home.</b> Anyone who can sign in controls every device in Termy. It answers only your home network or VPN, and refuses requests that come through a public proxy.</p></div>
+<i>Termy is running on port 8310.</i></pre><button class="copy" id="copy" type="button">Copy the three lines</button></div>
 </div></section>
 </main>
-<footer><div class="in">Open source, MIT licence. <a href="https://github.com/craftpip/termy">github.com/craftpip/termy</a></div></footer>
+<footer class="in"><span>Open source, MIT licence. The terminals at the top are a demo.</span><a href="https://github.com/craftpip/termy">GitHub</a><a href="https://github.com/craftpip/termy#readme">README</a></footer>
+<script>
+{
+const $=id=>document.getElementById(id),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const SCENES={"claude":{"name":"Claude","on":"Desktop","dir":"~/code/shop","lines":["<span class=\"k\">›</span> <b>Add discount codes to the cart</b>","","<span class=\"g\">●</span> <b>Edit</b> cart.js","<span class=\"del\">- total = sum;</span>","<span class=\"add\">+ total = sum * (1 - off);</span>","","<span class=\"g\">●</span> <b>Run</b> node --test","  <span class=\"g\">✔</span> a code takes 10% off","  <span class=\"g\">✔</span> a wrong code does nothing","","Codes work now. <b>Should an expired</b>","<b>one show a message?</b>"]},"codex":{"name":"Codex","on":"Server","dir":"~/code/weather","lines":["<span class=\"k\">›</span> <b>Warn me before it rains</b>","","<span class=\"d\">•</span> The forecast has rain for each","  minute of the next hour.","<span class=\"d\">•</span> <b>Edited</b> rain.js <span class=\"g\">+9</span> <span class=\"r\">-2</span>","<span class=\"d\">•</span> <b>Ran</b> npm test, <span class=\"g\">all passed</span>","","<b>Put it on the server?</b>","<span class=\"k\">› 1. Yes, run it</span>","  2. No, change something"]},"opencode":{"name":"opencode","on":"Laptop","dir":"~/code/notes","lines":["<span class=\"k\">┃</span> <b>Make the notes searchable</b>","","<span class=\"d\">→ Read</span> notes.js","<span class=\"d\">→ Read</span> index.html","<span class=\"k\">←</span> <b>Write</b> search.js","","Press <b>/</b> in the notes and type.","It looks in titles first, then","in the text.","","<span class=\"d\">Build · 14s</span>"]},"shell":{"name":"Shell","on":"Pi","dir":"~","lines":["<span class=\"g\">you@pi</span>:<span class=\"k\">~</span>$ uptime -p","up 12 weeks, 3 days","<span class=\"g\">you@pi</span>:<span class=\"k\">~</span>$ df -h /","Size  Used Avail Use%","<span class=\"d\">118G   41G   72G</span>  <span class=\"g\">37%</span>","<span class=\"g\">you@pi</span>:<span class=\"k\">~</span>$ systemctl is-active backup","<span class=\"g\">active</span>"]}};
+const typed={},later={};let open='claude',run=0;
+const both=f=>[$('big'),$('small')].forEach(f);
+const line=h=>both(t=>{const d=document.createElement('div');d.innerHTML=h;t.querySelector('.out').append(d)}); // only the lines written in this page
+const plain=s=>both(t=>{const d=document.createElement('div');d.textContent=s;t.querySelector('.out').append(d)}); // what the visitor typed
+const ask=()=>both(t=>{t.querySelector('.ask span').textContent=typed[open]||'';const e=t.querySelector('.ask em');if(e)e.hidden=!!typed[open]});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function play(k,quick){
+  const me=++run,s=SCENES[k];open=k;
+  $('top').style.setProperty('--c',`var(--${k})`);$('who').textContent=s.name;$('where').textContent=s.on;$('dir').textContent=s.dir;
+  for(const b of document.querySelectorAll('[role=tab]')){const on=b.dataset.k===k;b.ariaSelected=String(on);b.tabIndex=on?0:-1}
+  for(const b of document.querySelectorAll('.dock span,.list span'))b.classList.toggle('on',b.dataset.k===k);
+  $('say').value=typed[k]||'';ask();both(t=>t.querySelector('.out').replaceChildren());
+  for(const h of [...s.lines,...(later[k]||[]).map(x=>[x])]){if(Array.isArray(h))plain(h[0]);else line(h);if(!quick&&!calm){await wait(h?(h.includes('class="k"')?420:130):50);if(me!==run)return}}
+}
+document.querySelectorAll('[role=tab]').forEach((b,i,all)=>{b.onclick=()=>play(b.dataset.k);b.onkeydown=e=>{const n={ArrowRight:1,ArrowLeft:-1}[e.key];if(n){const x=all[(i+n+all.length)%all.length];x.focus();x.click()}}});
+$('say').oninput=e=>{typed[open]=e.target.value;ask()};
+$('say').onkeydown=e=>{if(e.key!=='Enter'||e.isComposing||!typed[open]?.trim())return;const said=['','› '+typed[open],'This is a demo. Install Termy and I can really do that.'];typed[open]=e.target.value='';(later[open]??=[]).push(...said);ask();said.forEach(plain)};
+$('copy').onclick=async()=>{const t=$('lines').textContent.split('\n').slice(0,3).map(l=>l.replace('$ ','')).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{getSelection().selectAllChildren($('lines'));$('copy').textContent='Selected. Press Ctrl+C'}setTimeout(()=>$('copy').textContent='Copy the three lines',2200)};
+play('claude');
+}
+</script>
 </body></html>
