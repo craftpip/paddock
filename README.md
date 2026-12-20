@@ -4,7 +4,7 @@ Terminals on all your devices, as tabs in one web page. Made for coding agents: 
 
 **[Website](https://craftpip.github.io/termy/)** · [Install](#install) · [Signing in](#signing-in)
 
-![Termy on a computer: two terminals side by side, with tabs and a projects sidebar](docs/img/desktop.webp)
+![Termy on a computer: Claude, Codex, opencode, a shell and htop side by side, with tabs and a projects sidebar](docs/img/desktop.webp)
 
 <p><img src="docs/img/phone.webp" width="32%" alt="Termy on a phone"> <img src="docs/img/phone-keys.webp" width="32%" alt="The extra keys above a phone's keyboard"> <img src="docs/img/phone-tabs.webp" width="32%" alt="The list of open tabs on a phone"></p>
 
