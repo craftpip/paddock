@@ -13,7 +13,7 @@
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 system-ui,sans-serif}
 a{color:var(--accent);text-underline-offset:3px}img{display:block;max-width:100%;height:auto}
-.in{max-width:1080px;margin:0 auto;padding:0 20px}
+.in{max-width:1280px;margin:0 auto;padding:0 20px}
 header{position:sticky;top:0;z-index:1;background:var(--side);border-bottom:1px solid var(--line)}
 header .in{display:flex;align-items:center;gap:6px;height:52px}
 header a{padding:6px 12px;border-radius:8px;color:var(--soft);text-decoration:none;font-size:15px}header a:hover{color:var(--text);background:#1c2834}
@@ -24,14 +24,18 @@ p{max-width:62ch;margin:0 0 14px;color:var(--soft)}.lead{font-size:20px}
 .go{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0 44px}.go a{padding:11px 20px;border:1px solid var(--line);border-radius:8px;color:var(--text);text-decoration:none;font-weight:600}.go a:first-child{color:#08121c;background:var(--accent);border-color:var(--accent)}
 .shot{border:1px solid var(--line);border-radius:10px;overflow:hidden}
 section{padding:84px 0 0}
-.two{display:grid;gap:40px;align-items:center}.phones{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.phones .shot{border-radius:16px}
+.shot{width:100%}picture{display:block}
+.phones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:30px}.phones .shot{border-radius:22px}
+.wide{max-width:980px;margin-top:30px}
+/* on a phone the pictures stay as large as the screen: swipe through them */
+@media (max-width:760px){.phones{display:flex;gap:14px;margin:24px -20px 0;padding:0 20px 8px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:20px;scrollbar-width:none}.phones .shot{flex:none;width:82vw;scroll-snap-align:start}.phones .first{display:none}}
 dl{display:grid;gap:26px 40px;margin:26px 0 0}dt{font-weight:650}dd{margin:2px 0 0;color:var(--soft)}
 pre{margin:18px 0;padding:18px 20px;overflow-x:auto;background:var(--side);border:1px solid var(--line);border-radius:10px;font:15px/1.75 var(--mono)}pre i{color:var(--soft);font-style:normal}pre b{color:var(--green);font-weight:400;user-select:none}
 code{font:.9em var(--mono);color:var(--text)}
 .note{padding:18px 20px;border:1px solid #5b4a26;border-radius:10px;background:#1d1a12}.note p{margin:0;color:#e6d7b4}
 footer{margin-top:90px;padding:26px 0 40px;border-top:1px solid var(--line);color:var(--soft);font-size:15px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-@media (min-width:800px){.two{grid-template-columns:5fr 6fr}dl{grid-template-columns:1fr 1fr}}
+@media (min-width:800px){dl{grid-template-columns:1fr 1fr}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
@@ -42,19 +46,18 @@ footer{margin-top:90px;padding:26px 0 40px;border-top:1px solid var(--line);colo
   <h1>All your terminals, in one web page</h1>
   <p class="lead">Start a coding agent on your desktop, check on it from the sofa, answer it from your phone. Termy opens terminals on every computer you own, as tabs that never close by themselves.</p>
   <div class="go"><a href="#install">Install Termy</a><a href="https://github.com/craftpip/termy">View the code</a></div>
-  <img class="shot" src="img/desktop.webp" width="2560" height="1520" alt="Termy on a computer: tabs on top, projects at the side, and two terminals next to each other">
+  <picture><source media="(max-width:760px)" srcset="img/phone.webp" width="1080" height="2160"><img class="shot" src="img/desktop.webp" width="2444" height="1508" alt="Termy: tabs on top, projects at the side, and terminals next to each other"></picture>
 </div>
-<section><div class="in two">
-  <div><h2>A phone is enough</h2>
+<section><div class="in">
+  <h2>A phone is enough</h2>
   <p>The same tabs, live on every screen. What you type on one shows on the others.</p>
-  <p>Tap the terminal for a keyboard with the keys a phone lacks: Esc, Ctrl, Tab and the arrows. Swipe through the tabs, hold one to move it, pinch to change the text size.</p></div>
-  <div class="phones"><img class="shot" src="img/phone.webp" width="780" height="1560" alt="A terminal on a phone, with tabs below it" loading="lazy"><img class="shot" src="img/phone-keys.webp" width="780" height="1560" alt="Two rows of extra keys" loading="lazy"><img class="shot" src="img/phone-tabs.webp" width="780" height="1560" alt="The list of open tabs" loading="lazy"></div>
+  <p>Tap the terminal for a keyboard with the keys a phone lacks: Esc, Ctrl, Tab and the arrows. Swipe through the tabs, hold one to move it, pinch to change the text size.</p>
+  <div class="phones" tabindex="0" role="group" aria-label="Pictures of Termy on a phone"><img class="shot first" src="img/phone.webp" width="1080" height="2160" alt="A terminal on a phone, with tabs below it"><img class="shot" src="img/phone-keys.webp" width="1080" height="2160" alt="Two rows of extra keys"><img class="shot" src="img/phone-tabs.webp" width="1080" height="2160" alt="The list of open tabs"></div>
 </div></section>
-<section><div class="in two">
-  <div><h2>Pick a device, a project, an agent</h2>
-  <p>Termy looks on each device for the agents installed there: Claude, Codex, opencode, Gemini, Antigravity, Hermes and more. A plain shell is always there, and so are your own commands.</p>
-  <p><b>Continue</b> takes you back to the last conversation.</p></div>
-  <img class="shot" src="img/new.webp" width="2560" height="1520" alt="The New tab window, with devices, projects and the agents found" loading="lazy">
+<section><div class="in">
+  <h2>Pick a device, a project, an agent</h2>
+  <p>Termy looks on each device for the agents installed there: Claude, Codex, opencode, Gemini, Antigravity, Hermes and more. A plain shell is always there, and so are your own commands. <b>Continue</b> takes you back to the last conversation.</p>
+  <picture class="wide"><source media="(max-width:760px)" srcset="img/phone-new.webp" width="1080" height="2160"><img class="shot" src="img/new.webp" width="1976" height="1560" alt="The New tab window, with devices, projects and the agents found"></picture>
 </div></section>
 <section><div class="in">
   <h2>Small things that help</h2>
