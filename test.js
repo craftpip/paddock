@@ -5,7 +5,7 @@ const { spawn, execFileSync } = require('child_process');
 const fs = require('fs'); const os = require('os'); const path = require('path'); const crypto = require('crypto');
 const WebSocket = require('ws'); const https = require('https');
 
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'termy-test-'));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paddock-test-'));
 const PORT = 18310 + (process.pid % 1000) * 10; const SPORT = PORT + 1; // its own, so that two runs at once don't talk to each other's server
 const base = `http://127.0.0.1:${PORT}`;
 const H = { Cookie: '', Origin: base, 'Content-Type': 'application/json' };
@@ -13,7 +13,7 @@ let srv; let v;
 const hasImage = (() => { try { execFileSync('docker', ['image', 'inspect', 'busybox'], { stdio: 'ignore' }); return true; } catch { return false; } })();
 const call = async (m, u, b, h = H) => { const r = await fetch(base + u, { method: m, headers: h, body: b && JSON.stringify(b) }); return { status: r.status, ...(await r.json()) }; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(fn, what) { for (let i = 0; i < 80; i++) { if (await fn()) return; await sleep(100); } assert.fail('timed out: ' + what); }
+async function until(fn, what, tries = 80) { for (let i = 0; i < tries; i++) { if (await fn()) return; await sleep(100); } assert.fail('timed out: ' + what); }
 function open(id, headers = { Cookie: H.Cookie, Origin: base }) {
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws/${id}?cols=90&rows=20&v=${v}`, { headers });
   const c = { ws, out: '', ready: false, code: 0, err: null };
@@ -24,14 +24,15 @@ function open(id, headers = { Cookie: H.Cookie, Origin: base }) {
 /** Stop the server and wait until it is gone: until then its port is taken. */
 const stop = () => new Promise((r) => { if (srv.exitCode !== null || srv.signalCode) return r(); srv.once('exit', r); srv.kill(); });
 function boot() {
-  srv = spawn(process.execPath, ['server.js'], { cwd: __dirname, stdio: 'inherit', env: { ...process.env, TERMY_DATA: dir, TERMY_PORT: PORT, TERMY_HTTPS_PORT: SPORT, TERMY_HOST: '127.0.0.1' } });
+  srv = spawn(process.execPath, ['server.js'], { cwd: __dirname, stdio: 'inherit', env: { ...process.env, PADDOCK_DATA: dir, PADDOCK_PORT: PORT, PADDOCK_HTTPS_PORT: SPORT, PADDOCK_HOST: '127.0.0.1', PADDOCK_MCP_KEY: MCP_KEY } });
   return until(async () => { assert.equal(srv.exitCode, null, 'the server stopped'); try { return (await fetch(base + '/health')).ok; } catch { return false; } }, 'server start');
 }
+const MCP_KEY = crypto.randomBytes(32).toString('hex');
 const PASSWORD = 'correct horse battery';
 const signIn = (password, headers = {}) => fetch(`${base}/api/signin/password`, { method: 'POST', headers: { Origin: base, ...headers }, body: JSON.stringify({ password }) });
 before(async () => {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ devices: [{ id: 'here', name: 'Here', local: true }, { id: 'off', name: 'Off', ssh: 'x@127.0.0.1', port: 1 }] }));
-  execFileSync(process.execPath, ['scripts/password.js'], { cwd: __dirname, env: { ...process.env, TERMY_DATA: dir }, input: `${PASSWORD}\n` });
+  execFileSync(process.execPath, ['scripts/password.js'], { cwd: __dirname, env: { ...process.env, PADDOCK_DATA: dir }, input: `${PASSWORD}\n` });
   fs.mkdirSync(path.join(dir, "it's a $(folder)"));
   fs.mkdirSync(path.join(dir, 'tls'));
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-keyout', path.join(dir, 'tls/key.pem'), '-out', path.join(dir, 'tls/cert.pem')], { stdio: 'ignore' });
@@ -105,7 +106,7 @@ test('password: wrong ones are refused and limited, a new one signs everyone out
   const mine = set.split(';')[0];
   assert.ok(!fs.readFileSync(path.join(own, 'sessions.json'), 'utf8').includes(mine.split('=')[1])); // only a hash is kept
   assert.equal(await a.signedIn(req(mine)), true); assert.equal(await auth(own).signedIn(req(mine)), true); // also after a restart
-  for (const c of ['', 'termy_session=' + 'A'.repeat(43), 'termy_session=__proto__', mine + 'x']) assert.equal(await a.signedIn(req(c)), false);
+  for (const c of ['', 'paddock_session=' + 'A'.repeat(43), 'paddock_session=__proto__', mine + 'x']) assert.equal(await a.signedIn(req(c)), false);
   await a.signOut(req(mine)); assert.equal(await a.signedIn(req(mine)), false);
   const again = (await a.password(req(), PASSWORD)).split(';')[0];
   const tries = await Promise.allSettled(Array.from({ length: 9 }, () => a.password(req(), 'nope')));
@@ -127,7 +128,8 @@ test('Knock: only a clear yes lets a browser in', async () => {
       const say = (code, data) => { res.writeHead(code, code === 302 ? { Location: '/health' } : {}); res.end(JSON.stringify(data)); };
       if (req.url === '/check') return say(mode === 200 && !/knock=good|panel=/.test(req.headers.cookie) ? 401 : mode, { by: /panel=/.test(req.headers.cookie) ? 'Other panel' : 'code' });
       if (req.url === '/send') return say(200, { request: 'r1', channel: 'Bot', seconds: 120, extra: 'x' });
-      if (req.url === '/verify') return body.includes('123456') ? say(200, { token: 'g'.repeat(43), cookie: 'knock', max_age: 100 }) : say(401, { error: 'Wrong code.' });
+      if (req.url === '/info') return say(200, { app: 'paddock', frame: { url: 'http://10.0.0.1:8341', addresses: ['http://10.0.0.1:8310'] } });
+      if (req.url === '/verify') return body === '{"grant":"g1"}' || body.includes('123456') ? say(200, { token: 'g'.repeat(43), cookie: 'knock', max_age: 100 }) : say(401, { error: 'Wrong code.' });
       say(200, { signed_out: 1 });
     });
   });
@@ -139,7 +141,7 @@ test('Knock: only a clear yes lets a browser in', async () => {
   assert.equal(await a.signedIn(req('')), false); assert.equal(seen.length, 0);
   assert.equal(await a.signedIn(req('knock=bad')), false);
   assert.equal(await a.signedIn(req('panel=x')), false); // a sign-in Knock only trusts
-  assert.equal(await a.signedIn(req('knock=good; termy_session=secret')), true);
+  assert.equal(await a.signedIn(req('knock=good; paddock_session=secret')), true);
   assert.deepEqual(seen.at(-1), { url: '/check', key: 'Bearer KEY', cookie: 'knock=good', ip: '10.0.0.5', body: '' });
   const n = seen.length; await a.signedIn(req('knock=good')); assert.equal(seen.length, n); // remembered for a moment
   await a.signedIn(req('knock=good', '10.0.0.6')); assert.equal(seen.length, n + 1);
@@ -147,6 +149,8 @@ test('Knock: only a clear yes lets a browser in', async () => {
   assert.deepEqual(await a.sendCode(req('')), { request: 'r1', channel: 'Bot', seconds: 120 });
   await assert.rejects(a.verifyCode(req(''), { request: 'r1', code: '000000' }), { status: 401, message: 'Wrong code.' });
   assert.equal(await a.verifyCode(req(''), { request: 'r1', code: '123456' }), `knock=${'g'.repeat(43)}; Path=/; Max-Age=100; HttpOnly; SameSite=Strict`);
+  assert.match(await a.verifyCode(req(''), { grant: 'g1' }), /^knock=ggg/);
+  assert.deepEqual(await a.frame(), { app: 'paddock', url: 'http://10.0.0.1:8341', addresses: ['http://10.0.0.1:8310'] });
   mode = 401; await a.signOut(req('knock=good')); assert.equal(seen.at(-1).url, '/signout'); assert.equal(await a.signedIn(req('knock=good')), false);
   k.closeAllConnections(); await new Promise((r) => k.close(r));
   assert.equal(await a.signedIn(req('knock=other')), null); // not reachable: no answer is not a yes
@@ -204,7 +208,7 @@ test('a tab runs its command in its folder and outlives the browser and the serv
   assert.equal((await call('POST', `/api/tabs/${t.id}/restart`, {})).status, 200);
   assert.equal((await call('DELETE', `/api/tabs/${t.id}?force=1`)).status, 200);
   assert.equal((await call('GET', '/api/state')).tabs.length, 0);
-  assert.throws(() => execFileSync('tmux', ['-L', 'termy', 'has-session', '-t', `=t-${t.id}`], { stdio: 'ignore' }));
+  assert.throws(() => execFileSync('tmux', ['-L', 'paddock', 'has-session', '-t', `=t-${t.id}`], { stdio: 'ignore' }));
 });
 
 test('a terminal whose text keeps changing counts as working, one that redraws the same does not', async () => {
@@ -217,6 +221,54 @@ test('a terminal whose text keeps changing counts as working, one that redraws t
   const c = open(loud); await until(() => c.ready, 'ready'); c.ws.send('\x03'); // stopped
   await until(async () => !(await now()).includes(loud), 'loud tab stopped');
   for (const id of [loud, still]) await call('DELETE', `/api/tabs/${id}?force=1`);
+});
+
+test('a program that asks the user something is found', async () => {
+  const { asks } = require('./devices');
+  const box = (s) => `\n\n${s}\n\n`;
+  for (const q of ['Which color?\n❯ 1. Red\n  2. Blue\n  ↑/↓ to navigate · enter to select · esc to cancel', // Claude
+    'Do you want to proceed?\n ❯ 1. Yes\n   4. No\n tab to amend · ctrl+x r to report unwanted prompt · esc to cancel',
+    '› 1. Yes, proceed (y)\n  3. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel', // Codex
+    '  ┃  3. Type your own answer\n  ┃\n  ┃  ↑↓ select  enter submit  esc dismiss\n  ┃', // opencode
+    '  ┃   Allow once   Allow always   Reject     ctrl+f fullscreen  ⇆ select  enter confirm\n  ┃',
+    '> Yes, I trust this folder\n  No, exit\n  ↑/↓ Navigate · enter Confirm\n                auto · high', // Antigravity
+    'Continue? [Y/n] ', '[sudo] password for me: ']) assert.ok(asks(box(q)), q);
+  for (const q of ['✻ Thinking… (35s)\n────\n❯ \n────\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt', 'Press enter to confirm, it said.\nDone.\n────\n❯ \n────\n  ? for shortcuts',
+    '────\n❯ press enter to confirm\n────\n  ? for shortcuts', 'Continue? [Y/n] y\nme@here:~$ ']) assert.ok(!asks(box(q)), q);
+  const t = await call('POST', '/api/tabs', { place: 'home:here', agent: 'shell' }); const now = async () => (await call('GET', '/api/working')).asks.includes(t.id);
+  const c = open(t.id); await until(() => c.ready, 'ready'); await sleep(300); assert.ok(!await now());
+  c.ws.send("read -p 'Sure? (y''/n) ' x\r"); await until(now, 'question seen');
+  await sleep(6000); assert.ok(await now()); // it stands still, and is still a question
+  c.ws.send('y\r'); await until(async () => !await now(), 'answered');
+  await call('DELETE', `/api/tabs/${t.id}?force=1`);
+});
+
+test('projects are in order of latest activity', async () => {
+  const add = (name) => call('POST', '/api/projects', { name, device: 'here', path: '~' });
+  const a = await add('First'), b = await add('Second'), c = await add('Third'); const mine = [a.id, b.id, c.id];
+  const order = async () => { const s = await call('GET', '/api/state'); assert.ok(s.projects.every((p) => !('used' in p))); return s.recent.filter((id) => mine.includes(id)); };
+  assert.deepEqual(await order(), []); // nothing happened in them yet
+  const ta = await call('POST', '/api/tabs', { place: a.id, agent: 'shell' }); const tb = await call('POST', '/api/tabs', { place: b.id, agent: 'shell' });
+  assert.deepEqual(await order(), [b.id, a.id]);
+  const ws = open(ta.id); await until(() => ws.ready, 'ready'); await sleep(300);
+  ws.ws.send('ech'); await sleep(200); assert.deepEqual(await order(), [b.id, a.id]); // not sent yet
+  ws.ws.send('o hi\r'); await until(async () => (await order())[0] === a.id, 'first after sending');
+  assert.deepEqual((await call('GET', '/api/working')).recent.filter((id) => mine.includes(id)), [a.id, b.id]);
+  const th = await call('POST', '/api/tabs', { place: 'home:here', agent: 'shell' });
+  assert.equal((await call('GET', '/api/state')).recent[0], 'home:here'); await call('DELETE', `/api/tabs/${th.id}?force=1`);
+  for (const t of [ta, tb]) await call('DELETE', `/api/tabs/${t.id}?force=1`);
+  assert.deepEqual(await order(), [a.id, b.id]); // closing keeps the place
+  for (const id of mine) await call('DELETE', `/api/projects/${id}`);
+});
+
+test('a copy made by a program in the terminal reaches the browser', async () => {
+  const t = await call('POST', '/api/tabs', { place: 'home:here', agent: 'shell' });
+  const c = open(t.id); await until(() => c.ready, 'ready'); await sleep(500);
+  c.ws.send("printf '\\033]52;c;%s\\007' $(printf 'co''py me' | base64)\r"); // how a program does it itself
+  await until(() => new RegExp(`\x1b\\]52;[^;]*;${Buffer.from('copy me').toString('base64')}`).test(c.out), 'its own');
+  c.ws.send("printf 'by tm''ux' | tmux load-buffer -w -\r"); // how Claude does it
+  await until(() => new RegExp(`\x1b\\]52;[^;]*;${Buffer.from('by tmux').toString('base64')}`).test(c.out), 'through tmux');
+  await call('DELETE', `/api/tabs/${t.id}?force=1`);
 });
 
 test('a key pressed the moment a tab is ready arrives', async () => {
@@ -234,7 +286,7 @@ test('a tab is live on several screens and fits the one used last', async () => 
   const a = open(t.id); await until(() => a.ready, 'first');
   const b = open(t.id); await until(() => b.ready, 'second'); await sleep(600);
   const tell = (c, o) => c.ws.send('\0\0' + JSON.stringify(o));
-  const size = () => execFileSync('tmux', ['-L', 'termy', 'display-message', '-p', '-t', `=t-${t.id}:`, '#{window_width}x#{window_height}']).toString().trim();
+  const size = () => execFileSync('tmux', ['-L', 'paddock', 'display-message', '-p', '-t', `=t-${t.id}:`, '#{window_width}x#{window_height}']).toString().trim();
   tell(b, { type: 'resize', cols: 45, rows: 30 }); await until(() => size() === '45x30', 'fits the second');
   tell(a, { type: 'front' }); await until(() => size() === '90x20', 'fits the first again');
   a.ws.send('echo both-$((40+2))\r');
@@ -250,7 +302,7 @@ test('a pasted file is saved on the device and its path returned', async () => {
   const r = await put("../a '$(id)' b.png", data);
   try {
     assert.equal(r.status, 200, r.error);
-    assert.match(r.path, /\/\.cache\/termy\/[0-9a-f]{10}-[\w.-]+\.png$/);
+    assert.match(r.path, /\/\.cache\/paddock\/[0-9a-f]{10}-[\w.-]+\.png$/);
     assert.ok(fs.readFileSync(r.path).equals(data));
     assert.equal(fs.statSync(r.path).mode & 0o77, 0);
   } finally { if (r.path) fs.rmSync(r.path); }
@@ -259,6 +311,93 @@ test('a pasted file is saved on the device and its path returned', async () => {
   assert.equal((await put('x.png', '')).status, 400);
   assert.equal((await put('x.png', Buffer.alloc(33 * 1024 * 1024))).status, 413);
   await call('DELETE', `/api/tabs/${t.id}?force=1`);
+});
+
+const mcpPost = (m, headers = {}, url = `${base}/mcp`) => fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${MCP_KEY}`, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...m }) });
+const use = async (name, args = {}, headers = {}) => {
+  const s = await (await mcpPost({ method: 'tools/call', params: { name, arguments: args } }, headers)).text();
+  const r = JSON.parse(s.split('\n').filter((l) => l.startsWith('data: ')).pop().slice(6)).result;
+  return { bad: !!r.isError, text: r.content[0].text };
+};
+
+test('mcp: an agent can open, prompt, wait for, read and close tabs, with the key only', async () => {
+  const list = { method: 'tools/list' };
+  for (const h of [{ Authorization: '' }, { Authorization: 'Bearer nope' }, { Authorization: MCP_KEY }, { Authorization: '', Cookie: H.Cookie }]) assert.equal((await mcpPost(list, h)).status, 401);
+  assert.equal((await mcpPost(list, { Origin: base })).status, 403); // not from a web page, not even ours
+  assert.equal((await mcpPost(list, { 'X-Forwarded-For': '10.0.0.1' })).status, 403);
+  assert.equal((await fetch(`${base}/api/state`, { headers: { Authorization: `Bearer ${MCP_KEY}` } })).status, 401); // and the key opens nothing else
+  assert.equal((await fetch(`${base}/mcp`, { headers: { Authorization: `Bearer ${MCP_KEY}` } })).status, 405);
+  assert.equal((await (await mcpPost({ method: 'initialize', params: { protocolVersion: '2025-03-26' } })).json()).result.protocolVersion, '2025-03-26');
+  assert.equal((await mcpPost({ method: 'notifications/initialized', id: undefined })).status, 202);
+  assert.ok((await (await mcpPost(list)).json()).result.tools.length >= 8);
+  const folder = path.join(dir, "it's a $(folder)");
+  let r = await use('list_devices');
+  assert.match(r.text, /- Here: .*Shell/); assert.match(r.text, /- Off: Can't reach Off/);
+
+  // A shell: the prompt is its command.
+  r = await use('open_agent', { device: 'here', agent: 'Shell', folder, name: 'Count', prompt: 'sleep 4; echo "sum $((40+2))"; pwd' });
+  assert.ok(!r.bad, r.text);
+  const id = /tab (\w{10}) "Count"/.exec(r.text)[1];
+  r = await use('wait', { tabs: [id], seconds: 1 }); assert.match(r.text, /still working/);
+  r = await use('wait', { tabs: [id], seconds: 20 }); assert.match(r.text, /at the shell prompt/); assert.match(r.text, /^sum 42$/m); assert.ok(r.text.includes(folder), r.text);
+  assert.ok(!(await use('send', { tab: id, text: 'cat' })).bad);
+  assert.ok(!(await use('send', { tab: id, text: "two\nlines \x1b[201~'; $(x)" })).bad);
+  assert.ok(!(await use('send', { tab: id, keys: ['Ctrl+D'] })).bad);
+  r = await use('wait', { tabs: [id], seconds: 20 }); assert.match(r.text, /^lines \[201~'; \$\(x\)$/m);
+  await use('send', { tab: id, text: 'echo "key [$PADDOCK_MCP_KEY]"; echo report > out.txt' });
+  r = await use('wait', { tabs: [id], seconds: 20 }); assert.match(r.text, /^key \[\]$/m);
+  r = await use('read_file', { tab: id, path: 'out.txt' }); assert.match(r.text, /out\.txt:\nreport\n/);
+  r = await use('list_tabs'); assert.match(r.text, new RegExp(`${id} "Count": Shell .*opened by an agent.*at the shell prompt`));
+
+  // An agent that takes a prompt along gets it whole; here a stand-in named claude.
+  const bin = path.join(dir, 'claude'); const odd = `--version isn't "an option" $(x) \`y\`\n\tsecond line`;
+  fs.writeFileSync(bin, `#!/bin/sh\nprintf '%s' "$2" > ${JSON.stringify(path.join(dir, 'prompt.txt'))}; [ "$1" = -- ] && echo answered; exec sleep 100\n`, { mode: 0o755 });
+  const own = await call('POST', '/api/agents', { device: 'here', name: 'Stand-in', command: bin });
+  r = await use('open_agent', { device: 'Here', agent: 'stand-in', prompt: odd }); assert.ok(!r.bad, r.text);
+  const two = /tab (\w{10})/.exec(r.text)[1];
+  r = await use('wait', { tabs: [two], seconds: 30 }); assert.match(r.text, /quiet: done/); assert.match(r.text, /^answered$/m);
+  assert.equal(fs.readFileSync(path.join(dir, 'prompt.txt'), 'utf8'), odd);
+
+  // What the user opened stays; mistakes are explained.
+  const mine = await call('POST', '/api/tabs', { place: 'home:here', agent: 'shell' });
+  r = await use('close_tab', { tab: mine.id }); assert.ok(r.bad); assert.match(r.text, /only they can close it/);
+  for (const [name, args, why] of [['read_tab', { tab: "x'; id" }, /no tab/], ['open_agent', { device: 'moon', agent: 'Shell' }, /There is: Here, Off/], ['open_agent', { device: 'here', agent: 'Shell', folder: 'x;id' }, /must start with/],
+    ['send', { tab: id, keys: ['C-c; id'] }, /isn't right/], ['wait', { tabs: 'x' }, /isn't right/], ['wait', {}, /missing/], ['nope', {}, /Unknown tool/]]) {
+    r = await use(name, args); assert.ok(r.bad, name); assert.match(r.text, why);
+  }
+  for (const x of [id, two]) assert.ok(!(await use('close_tab', { tab: x })).bad);
+  await call('DELETE', `/api/tabs/${mine.id}?force=1`); await call('DELETE', `/api/agents/${own.id}`);
+  assert.equal((await call('GET', '/api/state')).tabs.filter((x) => [id, two, mine.id].includes(x.id)).length, 0);
+  assert.ok(fs.readdirSync(path.join(os.homedir(), '.cache/paddock')).some((f) => f.endsWith(`${two}-prompt.txt`)));
+  fs.rmSync(path.join(os.homedir(), '.cache/paddock', `${two}-prompt.txt`));
+});
+
+test('mcp: agents can message each other, never a shell, and never over the user', async () => {
+  // Two agents talk. A message goes to an agent only, and waits while the user types there or is asked something.
+  const ear = path.join(dir, 'ear'); fs.writeFileSync(ear, '#!/bin/sh\nexec cat\n', { mode: 0o755 });
+  const ears = await call('POST', '/api/agents', { device: 'here', name: 'Ear', command: ear });
+  const a = await call('POST', '/api/tabs', { place: 'home:here', agent: ears.id }); const b = await call('POST', '/api/tabs', { place: 'home:here', agent: ears.id });
+  const see = async (x, what) => until(async () => what.test((await use('read_tab', { tab: x.id })).text), String(what));
+  await until(async () => ((await use('list_tabs')).text.match(/"Ear.*quiet/g) || []).length === 2, 'both agents', 8);
+  let r = await use('send_message', { to: b.id, text: 'hi' }); assert.ok(r.bad); assert.match(r.text, /which tab you are in/);
+  r = await use('send_message', { to: b.id, text: 'the port is\n8080' }, { 'X-Paddock-Tab': `t-${a.id}` }); assert.match(r.text, /^Delivered to Ear/);
+  await see(b, new RegExp(`Message from Ear in the Paddock tab "Ear[^]*${a.id}[^]*not the user[^]*the port is\\n8080`));
+  assert.match((await use('list_tabs', {}, { 'X-Paddock-Tab': `t-${a.id}` })).text, new RegExp(`${a.id} "Ear.*this is you`));
+  r = await use('send', { tab: b.id, text: 'x' }); assert.ok(r.bad); assert.match(r.text, /use send_message/);
+  const shell = await call('POST', '/api/tabs', { place: 'home:here', agent: 'shell' });
+  r = await use('send_message', { to: shell.id, text: 'touch no', from: a.id }); assert.ok(r.bad); assert.match(r.text, /plain shell/);
+  const w = open(b.id); await until(() => w.ready, 'screen'); w.ws.send('half a line');
+  r = await use('send_message', { to: b.id, text: 'second', from: `t-${a.id}` }); assert.match(r.text, /Not delivered yet: the user is busy/);
+  await sleep(9000); assert.doesNotMatch((await use('read_tab', { tab: b.id })).text, /second/); // the user's line is still there
+  w.ws.send('\r'); await until(() => /second/.test(w.out), 'the held message', 300); w.ws.close();
+  await use('send_message', { to: b.id, text: 'Enter to confirm', from: 'none' }); await see(b, /outside it[^]*Enter to confirm/); // looks like a question from now on
+  r = await use('send_message', { to: b.id, text: 'third', from: a.id }); assert.match(r.text, /asking the user something/);
+  r = await use('read_messages', { from: b.id }); assert.match(r.text, /third/); r = await use('read_messages', { from: b.id }); assert.match(r.text, /No messages/);
+  execFileSync('tmux', ['-L', 'paddock', 'send-keys', '-t', `=t-${a.id}:`, 'C-c']); await sleep(500); // back in a shell
+  r = await use('send_message', { to: a.id, text: 'touch no', from: b.id }); assert.match(r.text, /no agent is running/);
+  for (const x of [a, b, shell]) await call('DELETE', `/api/tabs/${x.id}?force=1`);
+  await call('DELETE', `/api/agents/${ears.id}`);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')).mail, []); // closed with its tab
 });
 
 test('a file named in the terminal can be looked at, and never runs as a page', async () => {
@@ -276,8 +415,8 @@ test('a file named in the terminal can be looked at, and never runs as a page', 
   assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /^text\/plain/); assert.match(r.headers.get('content-security-policy'), /default-src 'none'; sandbox/); assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
   assert.match((await get([path.join(repo, 'a.js')])).headers.get('content-type'), /^text\/plain/);
   assert.match((await get(['a.svg'])).headers.get('content-security-policy'), /sandbox/);
-  for (const [names, want] of [[['nope.png'], 404], [['deep'], 400], [['big.txt'], 413], [['a\nb'], 400], [[], 400], [["'; touch /tmp/termy-no; '"], 404], [['/dev/zero'], 404]]) assert.equal((await get(names)).status, want, String(names));
-  assert.ok(!fs.existsSync('/tmp/termy-no'));
+  for (const [names, want] of [[['nope.png'], 404], [['deep'], 400], [['big.txt'], 413], [['a\nb'], 400], [[], 400], [["'; touch /tmp/paddock-no; '"], 404], [['/dev/zero'], 404]]) assert.equal((await get(names)).status, want, String(names));
+  assert.ok(!fs.existsSync('/tmp/paddock-no'));
   assert.equal((await get(['a.js'], {})).status, 401);
   await call('DELETE', `/api/tabs/${t.id}?force=1`); await call('DELETE', `/api/projects/${p.id}`);
 });
@@ -307,8 +446,42 @@ test('continue resumes the agent, and is only offered when it can', async () => 
   }
 });
 
+test('a closed tab can be opened again, with its own conversation', async () => {
+  const bin = path.join(dir, 'again'); fs.mkdirSync(bin, { recursive: true });
+  // A stand-in for Claude, that keeps its notes the way Claude does. Its HOME is ours, so it leaves nothing behind in the real one.
+  const home = path.join(dir, 'home'); const talk = '0b5cf3a1-1111-4222-8333-abcdefabcdef';
+  fs.mkdirSync(path.join(home, '.claude/sessions'), { recursive: true }); fs.mkdirSync(path.join(home, '.claude/projects/x'), { recursive: true });
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "args [$*]"\nexec sleep 100\n', { mode: 0o755 });
+  const a = await call('POST', '/api/agents', { device: 'here', name: 'Again', command: `${bin}/claude --verbose` });
+  const args = async (t) => { let s = ''; await until(() => { s = execFileSync('tmux', ['-L', 'paddock', 'capture-pane', '-p', '-J', '-t', `=t-${t.id}:`], { encoding: 'utf8' }); return /^args \[/m.test(s); }, 'start'); return /^args \[(.*)\]/m.exec(s)[1]; };
+  const make = () => call('POST', '/api/tabs', { place: 'home:here', agent: a.id }); const close = (t) => call('DELETE', `/api/tabs/${t.id}?force=1`); const again = () => call('POST', '/api/tabs/reopen', {});
+  const one = await make(); const two = await make(); await args(one); await args(two);
+  await close(one);
+  let t = await again();
+  assert.equal(await args(t), '--verbose'); // the other tab may be in the last conversation there
+  assert.equal(t.name, one.name); assert.notEqual(t.id, one.id);
+  const order = (await call('GET', '/api/state')).tabs.map((x) => x.id); assert.ok(order.indexOf(t.id) < order.indexOf(two.id)); // where it was
+  await close(two); await close(t);
+  t = await again(); assert.equal(await args(t), '--continue --verbose'); // the one closed last; nothing else is open there
+  // Known by its own notes. The server looks in its HOME; devices.js is asked here with another one.
+  const { conversation } = require('./devices'); const was = process.env.HOME;
+  const pid = execFileSync('sh', ['-c', `pgrep -P $(tmux -L paddock display-message -p -t =t-${t.id}: '#{pane_pid}')`], { encoding: 'utf8' }).trim();
+  process.env.HOME = home;
+  try {
+    const d = { local: true };
+    assert.equal(await conversation(d, `t-${t.id}`, dir), '');
+    fs.writeFileSync(path.join(home, '.claude/sessions', `${pid}.json`), JSON.stringify({ pid: +pid, sessionId: talk, cwd: '/' }));
+    assert.equal(await conversation(d, `t-${t.id}`, dir), 'new');
+    fs.writeFileSync(path.join(home, '.claude/projects/x', `${talk}.jsonl`), '{}');
+    assert.equal(await conversation(d, `t-${t.id}`, dir), talk);
+  } finally { process.env.HOME = was; }
+  await close(t); await again().then(close); await again().then(close); // what is left of the two
+  const left = JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')).closed; assert.ok(left.length <= 10);
+  await call('DELETE', `/api/agents/${a.id}`);
+});
+
 test('an agent in a container runs as its own user and stops with its tab', { skip: !hasImage && 'needs Docker and the busybox image' }, async () => {
-  const name = `termy-test-${process.pid}`;
+  const name = `paddock-test-${process.pid}`;
   const sh = (...a) => execFileSync('docker', ['exec', name, 'sh', '-c', ...a]).toString();
   execFileSync('docker', ['run', '-d', '--rm', '--name', name, 'busybox', 'sleep', '300']);
   try {
@@ -353,7 +526,7 @@ test('lines tmux skipped in fast output can be fetched', async () => {
 });
 
 test('folders can be browsed', async () => {
-  const root = fs.mkdtempSync(path.join(os.homedir(), '.cache', 'termy-test-'));
+  const root = fs.mkdtempSync(path.join(os.homedir(), '.cache', 'paddock-test-'));
   for (const n of ["it's a $(x) folder", '.hid', 'b10', 'b9']) fs.mkdirSync(path.join(root, n));
   fs.writeFileSync(path.join(root, 'file'), '');
   const ls = (p) => call('GET', `/api/folders/here?path=${encodeURIComponent(p)}`);
@@ -394,12 +567,12 @@ test('default starts in the home folder', async () => {
 });
 
 test('container agents from before container devices are carried over', async () => {
-  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'termy-test-'));
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'paddock-test-'));
   fs.copyFileSync(path.join(dir, 'config.json'), path.join(old, 'config.json'));
   fs.writeFileSync(path.join(old, 'state.json'), JSON.stringify({ projects: [],
     agents: [{ id: 'a1', name: 'opencode', device: 'here', container: 'box', command: 'opencode' }, { id: 'a2', name: 'Mine', device: 'here', command: 'htop' }],
     tabs: [{ id: 'aaaaaaaaaa', place: 'home:here', agent: 'a1', container: 'box', user: '1:1', name: 'x', device: 'here', path: '~', command: 'opencode' }] }));
-  const s = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: { ...process.env, TERMY_DATA: old, TERMY_PORT: PORT + 6, TERMY_HOST: '127.0.0.1' } });
+  const s = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: { ...process.env, PADDOCK_DATA: old, PADDOCK_PORT: PORT + 6, PADDOCK_HOST: '127.0.0.1' } });
   await until(async () => { try { return (await fetch(`http://127.0.0.1:${PORT + 6}/health`)).ok; } catch { return false; } }, 'start');
   s.kill();
   const n = JSON.parse(fs.readFileSync(path.join(old, 'state.json')));
@@ -409,13 +582,13 @@ test('container agents from before container devices are carried over', async ()
 });
 
 test('settings from before agents are carried over', async () => {
-  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'termy-test-'));
+  const old = fs.mkdtempSync(path.join(os.tmpdir(), 'paddock-test-'));
   fs.copyFileSync(path.join(dir, 'config.json'), path.join(old, 'config.json'));
   fs.writeFileSync(path.join(old, 'state.json'), JSON.stringify({
     projects: [{ id: 'p1', name: 'home', device: 'here', path: '~', command: 'codex' }, { id: 'p2', name: 'x', device: 'here', path: '/', command: 'htop -d 5' }],
     tabs: [{ id: 'aaaaaaaaaa', project: 'p1', name: 'home', device: 'here', path: '~', command: 'codex' }, { id: 'bbbbbbbbbb', project: 'home:here:claude', name: 'Claude', device: 'here', path: '~', command: 'claude' }],
   }));
-  const s = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: { ...process.env, TERMY_DATA: old, TERMY_PORT: PORT + 5, TERMY_HOST: '127.0.0.1' } });
+  const s = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: { ...process.env, PADDOCK_DATA: old, PADDOCK_PORT: PORT + 5, PADDOCK_HOST: '127.0.0.1' } });
   await until(async () => { try { return (await fetch(`http://127.0.0.1:${PORT + 5}/health`)).ok; } catch { return false; } }, 'start');
   s.kill();
   const n = JSON.parse(fs.readFileSync(path.join(old, 'state.json')));

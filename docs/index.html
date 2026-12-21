@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Termy: terminals on all your devices, in one web page</title>
+<title>Paddock: terminals on all your devices, in one web page</title>
 <meta name="description" content="Open source. Start a coding agent or a shell on any computer you own, and carry on from your phone.">
 <meta name="theme-color" content="#e98b62">
-<meta property="og:title" content="Termy"><meta property="og:description" content="Terminals on all your devices, as tabs in one web page.">
-<meta property="og:image" content="https://craftpip.github.io/termy/img/og.png"><meta property="og:url" content="https://craftpip.github.io/termy/"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:title" content="Paddock"><meta property="og:description" content="Terminals on all your devices, as tabs in one web page.">
+<meta property="og:image" content="https://craftpip.github.io/paddock/img/og.png"><meta property="og:url" content="https://craftpip.github.io/paddock/"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="img/icon.png">
 <link rel="preload" href="font/geist.woff2" as="font" type="font/woff2" crossorigin>
 <style>
@@ -30,7 +30,7 @@ p{margin:0;max-width:56ch;text-wrap:pretty}
 .top{--c:var(--claude);position:relative;background:var(--c);color:var(--ink);transition:background-color .5s}
 nav{display:flex;align-items:center;gap:8px;padding:18px 0}
 nav a{padding:10px 14px;border-radius:10px;font-weight:560;text-decoration:none}nav a:hover{background:#0b111a1c}
-nav .name{display:flex;align-items:center;gap:9px;margin:0 auto 0 -14px;font-size:20px;font-weight:680;letter-spacing:-.02em}nav .name:hover{background:none}nav .name svg{font-size:25px;stroke-width:2}
+nav .name{display:flex;align-items:center;gap:9px;margin:0 auto 0 -14px;font-size:20px;font-weight:680;letter-spacing:-.02em}nav .name:hover{background:none}nav .name img{width:25px;height:25px}
 .say{display:grid;gap:22px 60px;align-items:end;padding:clamp(26px,4.4vw,60px) 0 clamp(30px,3.6vw,50px)}
 .say p{font-size:19px;line-height:1.45;font-weight:470}
 .go{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
@@ -114,11 +114,11 @@ footer{display:flex;flex-wrap:wrap;gap:8px 28px;padding:34px 0 44px;color:var(--
 <svg hidden><symbol id="i-claude" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/></symbol><symbol id="i-codex" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"/></symbol><symbol id="i-opencode" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M16 6H8v12h8V6zm4 16H4V2h16v20z"/></symbol><symbol id="i-gemini" viewBox="0 0 24 24"><g fill-rule="evenodd"><path d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z"></path></g></symbol><symbol id="i-agy" viewBox="0 0 16 16"><path d="M2 13.500C5.200 13.500 5 2.500 8 2.500s2.800 11 6 11c-2.500 0-3.500-3.500-6-3.500s-3.500 3.500-6 3.500z"/></symbol><symbol id="i-shell" viewBox="0 0 16 16"><rect x="1.500" y="2.500" width="13" height="11" rx="1.500"/><path d="M4.500 6l2.200 2-2.200 2M8.500 10.200h3"/></symbol></svg>
 <div class="top" id="top">
   <div class="in">
-    <nav aria-label="Main"><a class="name" href="#top"><svg viewBox="0 0 16 16"><path d="M3 4.500l3.500 3.500L3 11.500M8.500 11.500H13"/></svg>Termy</a><a class="hide" href="#phone">On a phone</a><a href="#install">Install</a><a href="https://github.com/craftpip/termy">GitHub</a></nav>
+    <nav aria-label="Main"><a class="name" href="#top"><img src="img/icon.png" width="25" height="25" alt="">Paddock</a><a class="hide" href="#phone">On a phone</a><a href="#install">Install</a><a href="https://github.com/craftpip/paddock">GitHub</a></nav>
     <div class="say">
       <h1>All your terminals, in one web page</h1>
       <div><p>Start a coding agent on your desktop, check on it from the sofa, answer it from your phone. The tabs stay open on every computer you own.</p>
-      <div class="go"><a href="#install">Install Termy</a><a href="https://github.com/craftpip/termy">View the code</a></div></div>
+      <div class="go"><a href="#install">Install Paddock</a><a href="https://github.com/craftpip/paddock">View the code</a></div></div>
     </div>
     <div class="stage">
       <div class="win">
@@ -134,22 +134,22 @@ footer{display:flex;flex-wrap:wrap;gap:8px 28px;padding:34px 0 44px;color:var(--
 <section class="real"><div class="in">
   <h2>Everything you run, side by side</h2>
   <p class="lead">Claude, Codex, opencode, a shell and htop, from three computers. Drag a tab onto a terminal to split the view.</p>
-  <picture><source media="(max-width:760px)" srcset="img/phone.webp" width="1080" height="2160"><img class="shot" src="img/desktop.webp" width="2560" height="1720" alt="Termy with Claude, Codex, opencode, a shell and htop next to each other, tabs on top and projects at the side"></picture>
+  <picture><source media="(max-width:760px)" srcset="img/phone.webp" width="1080" height="2160"><img class="shot" src="img/desktop.webp" width="2560" height="1720" alt="Paddock with Claude, Codex, opencode, a shell and htop next to each other, tabs on top and projects at the side"></picture>
 </div></section>
 <section class="hand" id="phone"><div class="in">
   <h2>A phone is enough</h2>
   <ul><li><b>The keys a phone lacks</b>Esc, Ctrl, Tab and the arrows, right above the keyboard.</li><li><b>Made for thumbs</b>Swipe through the tabs, hold one to move it, pinch for larger text.</li><li><b>Live on every screen</b>What you type on one shows on the others.</li></ul>
-  <div class="phones" tabindex="0" role="group" aria-label="Pictures of Termy on a phone"><img src="img/phone.webp" width="1080" height="2160" loading="lazy" alt="Claude on a phone, after changing some code"><img src="img/phone-keys.webp" width="1080" height="2160" loading="lazy" alt="Codex on a phone, with two rows of extra keys"><img src="img/phone-tabs.webp" width="1080" height="2160" loading="lazy" alt="The list of open tabs"></div>
+  <div class="phones" tabindex="0" role="group" aria-label="Pictures of Paddock on a phone"><img src="img/phone.webp" width="1080" height="2160" loading="lazy" alt="Claude on a phone, after changing some code"><img src="img/phone-keys.webp" width="1080" height="2160" loading="lazy" alt="Codex on a phone, with two rows of extra keys"><img src="img/phone-tabs.webp" width="1080" height="2160" loading="lazy" alt="The list of open tabs"></div>
 </div></section>
 <section class="pick"><div class="in">
   <div class="txt"><h2>Pick a device, a project, an agent</h2>
-  <p class="lead">Termy finds the agents installed on each device. A plain shell is always there, and so are your own commands. Continue takes you back to the last conversation.</p>
+  <p class="lead">Paddock finds the agents installed on each device. A plain shell is always there, and so are your own commands. Continue takes you back to the last conversation.</p>
   <ul class="who"><li style="--t:var(--claude)"><svg class="f" aria-hidden="true"><use href="#i-claude"/></svg>Claude</li><li style="--t:var(--codex)"><svg class="f" aria-hidden="true"><use href="#i-codex"/></svg>Codex</li><li style="--t:var(--opencode)"><svg class="f" aria-hidden="true"><use href="#i-opencode"/></svg>opencode</li><li style="--t:#7aa5ff"><svg class="f" aria-hidden="true"><use href="#i-gemini"/></svg>Gemini</li><li style="--t:#5fd08a"><svg aria-hidden="true"><use href="#i-agy"/></svg>Antigravity</li><li style="--t:var(--shell)"><svg aria-hidden="true"><use href="#i-shell"/></svg>Shell</li></ul></div>
   <picture><source media="(max-width:760px)" srcset="img/phone-new.webp" width="1080" height="2160"><img src="img/new.webp" width="1976" height="1872" loading="lazy" alt="The New tab window, with devices, projects and the agents found"></picture>
 </div></section>
 <section><div class="in">
   <h2>Walk away, nothing is lost</h2>
-  <p class="lead" style="color:var(--soft)">Sessions run in tmux on the device. Close the browser, lose the connection or update Termy: they keep going.</p>
+  <p class="lead" style="color:var(--soft)">Sessions run in tmux on the device. Close the browser, lose the connection or update Paddock: they keep going.</p>
   <div class="three">
     <div><div class="pic" style="--f:var(--codex)" aria-hidden="true"><div class="t lit" style="--t:var(--codex);left:34px;top:30px"><svg class="f" aria-hidden="true"><use href="#i-codex"/></svg><span>weather</span></div><div class="t" style="--t:var(--opencode);left:78px;top:98px"><svg class="f" aria-hidden="true"><use href="#i-opencode"/></svg><span>notes</span></div><div class="t lit" style="--t:var(--claude);left:34px;top:166px"><svg class="f" aria-hidden="true"><use href="#i-claude"/></svg><span>shop</span></div></div><h3>See who is busy</h3><p>A tab glows while the text in it keeps changing.</p></div>
     <div><div class="pic" style="--f:var(--claude)" aria-hidden="true"><div class="pane" style="left:26px;right:26px;top:28px">I made one image for you:
@@ -166,15 +166,15 @@ footer{display:flex;flex-wrap:wrap;gap:8px 28px;padding:34px 0 44px;color:var(--
 </div></section>
 <section class="install" id="install"><div class="in">
   <div><h2>Running in three lines</h2>
-  <p class="lead">On one Linux machine that is always on, with Node 18 or newer. Your other devices need only <code>tmux</code> and SSH. It prints a password: open the address, sign in, and <a href="https://github.com/craftpip/termy#your-other-devices">add your other devices</a>.</p>
-  <p class="note"><b>Keep it at home.</b> Anyone who can sign in controls every device in Termy. It answers only your home network or VPN, and refuses requests that come through a public proxy.</p></div>
+  <p class="lead">On one Linux machine that is always on, with Node 18 or newer. Your other devices need only <code>tmux</code> and SSH. It prints a password: open the address, sign in, and <a href="https://github.com/craftpip/paddock#your-other-devices">add your other devices</a>.</p>
+  <p class="note"><b>Keep it at home.</b> Anyone who can sign in controls every device in Paddock. It answers only your home network or VPN, and refuses requests that come through a public proxy.</p></div>
   <div class="cmd"><pre tabindex="0" id="lines"><b>$ </b>sudo apt install tmux curl build-essential python3
-<b>$ </b>git clone https://github.com/craftpip/termy.git
-<b>$ </b>cd termy &amp;&amp; ./install.sh
-<i>Termy is running on port 8310.</i></pre><button class="copy" id="copy" type="button">Copy the three lines</button></div>
+<b>$ </b>git clone https://github.com/craftpip/paddock.git
+<b>$ </b>cd paddock &amp;&amp; ./install.sh
+<i>Paddock is running on port 8310.</i></pre><button class="copy" id="copy" type="button">Copy the three lines</button></div>
 </div></section>
 </main>
-<footer class="in"><span>Open source, MIT licence. The terminals at the top are a demo.</span><a href="https://github.com/craftpip/termy">GitHub</a><a href="https://github.com/craftpip/termy#readme">README</a></footer>
+<footer class="in"><span>Open source, MIT licence. The terminals at the top are a demo.</span><a href="https://github.com/craftpip/paddock">GitHub</a><a href="https://github.com/craftpip/paddock#readme">README</a></footer>
 <script>
 {
 const $=id=>document.getElementById(id),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -195,7 +195,7 @@ async function play(k,quick){
 }
 document.querySelectorAll('[role=tab]').forEach((b,i,all)=>{b.onclick=()=>play(b.dataset.k);b.onkeydown=e=>{const n={ArrowRight:1,ArrowLeft:-1}[e.key];if(n){const x=all[(i+n+all.length)%all.length];x.focus();x.click()}}});
 $('say').oninput=e=>{typed[open]=e.target.value;ask()};
-$('say').onkeydown=e=>{if(e.key!=='Enter'||e.isComposing||!typed[open]?.trim())return;const said=['','› '+typed[open],'This is a demo. Install Termy and I can really do that.'];typed[open]=e.target.value='';(later[open]??=[]).push(...said);ask();said.forEach(plain)};
+$('say').onkeydown=e=>{if(e.key!=='Enter'||e.isComposing||!typed[open]?.trim())return;const said=['','› '+typed[open],'This is a demo. Install Paddock and I can really do that.'];typed[open]=e.target.value='';(later[open]??=[]).push(...said);ask();said.forEach(plain)};
 $('copy').onclick=async()=>{const t=$('lines').textContent.split('\n').slice(0,3).map(l=>l.replace('$ ','')).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{getSelection().selectAllChildren($('lines'));$('copy').textContent='Selected. Press Ctrl+C'}setTimeout(()=>$('copy').textContent='Copy the three lines',2200)};
 play('claude');
 }

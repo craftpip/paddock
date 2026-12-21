@@ -1,22 +1,22 @@
 #!/bin/sh
-# Install Termy as a service for the current user. Safe to run again: it updates the service and keeps your settings.
+# Install Paddock as a service for the current user. Safe to run again: it updates the service and keeps your settings.
 #   ./install.sh              install or update, and start
 #   ./install.sh password     change the password for signing in
 #   ./install.sh uninstall    stop and remove the service; settings and open terminals stay
 set -eu
 cd "$(dirname "$0")"
 DIR=$(pwd -P)
-DATA="$HOME/.config/termy"
-UNIT="$HOME/.config/systemd/user/termy.service"
+DATA="$HOME/.config/paddock"
+UNIT="$HOME/.config/systemd/user/paddock.service"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-die() { echo "termy: $*" >&2; exit 1; }
+die() { echo "paddock: $*" >&2; exit 1; }
 
 [ "$(id -u)" != 0 ] || die "run this as your own user, without sudo"
 command -v systemctl >/dev/null || die "this needs Linux with systemd"
 
 case "${1:-install}" in
   uninstall)
-    systemctl --user disable --now termy.service 2>/dev/null || true
+    systemctl --user disable --now paddock.service 2>/dev/null || true
     rm -f "$UNIT"
     systemctl --user daemon-reload
     echo "Service removed. Settings are still in $DATA, and open terminals are still running in tmux."
@@ -48,20 +48,20 @@ if [ ! -f "$DATA/password.json" ] && ! "$NODE" -e 'process.exit(JSON.parse(fs.re
 fi
 
 mkdir -p "$(dirname "$UNIT")"
-sed -e "s|@DIR@|$DIR|g" -e "s|@NODE@|$NODE|g" systemd/termy.service.in > "$UNIT"
+sed -e "s|@DIR@|$DIR|g" -e "s|@NODE@|$NODE|g" systemd/paddock.service.in > "$UNIT"
 systemctl --user daemon-reload
-systemctl --user enable termy.service
-systemctl --user restart termy.service
+systemctl --user enable paddock.service
+systemctl --user restart paddock.service
 
 # Without lingering, a user service only runs while the user is logged in.
 [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" = yes ] || loginctl enable-linger 2>/dev/null \
-  || echo "To start Termy at boot, run: sudo loginctl enable-linger $(id -un)"
+  || echo "To start Paddock at boot, run: sudo loginctl enable-linger $(id -un)"
 
 PORT=$("$NODE" -p 'JSON.parse(fs.readFileSync(process.argv[1], "utf8")).port || 8310' "$DATA/config.json")
 i=0
 until curl -fs "http://127.0.0.1:$PORT/health" >/dev/null; do
-  i=$((i + 1)); [ $i -lt 20 ] || die "the service didn't start. See: journalctl --user -u termy -n 30"
+  i=$((i + 1)); [ $i -lt 20 ] || die "the service didn't start. See: journalctl --user -u paddock -n 30"
   sleep 0.5
 done
-echo "Termy is running on port $PORT."
+echo "Paddock is running on port $PORT."
 [ -z "$PASSWORD" ] || printf '\nSign in with this password: %s\nChange it with: ./install.sh password\n' "$PASSWORD"

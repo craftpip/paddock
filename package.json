@@ -1,11 +1,11 @@
 {
-  "name": "termy",
+  "name": "paddock",
   "version": "0.1.0",
   "private": true,
   "description": "Terminals on all your devices, as tabs in one web page",
   "license": "MIT",
-  "repository": "github:craftpip/termy",
-  "homepage": "https://craftpip.github.io/termy/",
+  "repository": "github:craftpip/paddock",
+  "homepage": "https://craftpip.github.io/paddock/",
   "scripts": {
     "start": "node server.js",
     "postinstall": "node scripts/patch-xterm.js",

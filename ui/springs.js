@@ -75,9 +75,9 @@ function reflow(box, change) {
 
 let lifted = null; // the item in the user's hand
 let dropped = 0;
-/** Let the user pick up and reorder a box's items: drag with a mouse, hold then drag with a finger. `save(id, beforeId)` gets the result.
+/** Let the user pick up and reorder a box's items: drag with a mouse, or where `fingers` is set hold then drag with a finger. `save(id, beforeId)` gets the result.
  *  `out` is another place to let an item go: over(id, x, y) says if the pointer is there, drop(id, x, y) if it took the item. */
-function sortable(box, save, out) {
+function sortable(box, save, out, fingers = false) {
   let d = null;
   const keep = (e) => { if (d?.on && e.cancelable) e.preventDefault(); };
   const inside = () => { const r = box.getBoundingClientRect(); return { x: d.px - r.left - box.clientLeft + box.scrollLeft, y: d.py - r.top - box.clientTop + box.scrollTop }; };
@@ -128,7 +128,7 @@ function sortable(box, save, out) {
   }
   box.addEventListener('pointerdown', (e) => {
     const item = e.target.closest('[data-id]');
-    if (d || e.button || !item || e.target.closest('.x') || items(box).length < (out ? 1 : 2)) return;
+    if (d || e.button || !fingers && e.pointerType !== 'mouse' || !item || e.target.closest('.x') || items(box).length < (out ? 1 : 2)) return;
     const all = items(box);
     d = { id: e.pointerId, item, px: e.clientX, py: e.clientY, x0: e.clientX, y0: e.clientY, touch: e.pointerType !== 'mouse', next: all[all.indexOf(item) + 1]?.dataset.id || '' };
     if (!d.touch) return;

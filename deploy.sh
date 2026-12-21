@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copy Termy to another machine over SSH and install or update it there. Open terminals keep running: they live in tmux.
+# Copy Paddock to another machine over SSH and install or update it there. Open terminals keep running: they live in tmux.
 #   ./deploy.sh <host>:<folder>     or put <host>:<folder> in a file named .deploy
 set -eu
 cd "$(dirname "$0")"

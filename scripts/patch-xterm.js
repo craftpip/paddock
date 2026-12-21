@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const file = path.join(__dirname, '../node_modules/@xterm/xterm/lib/xterm.js');
-const MARK = '/*TERMY PATCH: keep scrolled lines*/';
+const MARK = '/*PADDOCK PATCH: keep scrolled lines*/';
 const dirty = 'this._dirtyRowTracker.markRangeDirty(this._activeBuffer.scrollTop,this._activeBuffer.scrollBottom)';
 const from = 'scrollUp(e){let t=e.params[0]||1;';
 const src = fs.readFileSync(file, 'utf8');

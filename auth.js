@@ -1,4 +1,4 @@
-// Who may use Termy. Two ways to sign in, and a machine can offer either or both:
+// Who may use Paddock. Two ways to sign in, and a machine can offer either or both:
 // - a password, kept in password.json as a scrypt hash (set it with ./install.sh password)
 // - Knock, a separate service that sends one-time codes: "knock": {"url", "key"} in config.json
 const fs = require('fs');
@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const net = require('net');
 
-const COOKIE = 'termy_session';
+const COOKIE = 'paddock_session';
 const MAX_AGE = 30 * 86400; // signed out after this long without use
 const MIN_PASSWORD = 10;
 const SCRYPT = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
@@ -92,9 +92,23 @@ function auth(dir, knock) {
     if (!knock) throw new SignInError(404, 'Knock is not set up on this machine.');
     let r; let data;
     try { r = await ask(call, { method: 'POST', body: JSON.stringify(body), headers, wait: 60000 }); data = await r.json(); } catch { throw new SignInError(502, "Knock can't be reached."); }
-    if (r.status === 403) { console.error('Knock refused the key in config.json'); throw new SignInError(502, "Knock doesn't know this Termy."); }
+    if (r.status === 403) { console.error('Knock refused the key in config.json'); throw new SignInError(502, "Knock doesn't know this Paddock."); }
     if (!r.ok) throw new SignInError(r.status, String(data.error || 'Knock had a problem.'));
     return data;
+  }
+  // Knock's own login, in a frame over this page: where it is and from which addresses it may open. Asked at most twice a minute.
+  let framed = { until: 0, at: null };
+  async function frame() {
+    if (!knock) return null;
+    if (Date.now() > framed.until) {
+      let at = null;
+      try {
+        const r = await ask('/info', { wait: 3000 }); const info = r.ok && await r.json();
+        if (info?.frame && /^https?:\/\/[\w.:[\]-]+$/.test(info.frame.url)) at = { app: info.app, ...info.frame }; // the address goes in a header
+      } catch { /* then the page asks for the code itself */ }
+      framed = { until: Date.now() + 30_000, at };
+    }
+    return framed.at;
   }
   const browser = (req) => ({ agent: String(req.headers['user-agent'] || '').slice(0, 300), address: address(req) });
 
@@ -112,10 +126,11 @@ function auth(dir, knock) {
     /** true, false, or null when Knock can't say right now. Only true lets anyone in. */
     async signedIn(req) { return byPassword(req) || byKnock(req); },
     ways: () => ({ password: !!readPassword(), knock: !!knock }),
+    frame,
     password,
     async sendCode(req) { const { request, channel, seconds } = await post('/send', browser(req)); return { request, channel, seconds }; },
-    async verifyCode(req, { request, code }) {
-      const r = await post('/verify', { request: String(request || '').slice(0, 100), code: String(code || '').slice(0, 20), ...browser(req) });
+    async verifyCode(req, { request, code, grant }) {
+      const r = await post('/verify', grant ? { grant: String(grant).slice(0, 100) } : { request: String(request || '').slice(0, 100), code: String(code || '').slice(0, 20), ...browser(req) });
       if (!/^[\w-]{1,40}$/.test(r.cookie) || !/^[\w-]{20,200}$/.test(r.token)) throw new SignInError(502, 'Knock had a problem.');
       return `${r.cookie}=${r.token}; Path=/; Max-Age=${Number(r.max_age) || MAX_AGE}; HttpOnly; SameSite=Strict`;
     },

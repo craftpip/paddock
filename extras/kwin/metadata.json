@@ -1,5 +1,5 @@
 {
-  "KPlugin": { "Id": "termy-windows", "Name": "Termy windows", "Description": "Puts popped-out Termy tabs back where they were", "Version": "1.0" },
+  "KPlugin": { "Id": "paddock-windows", "Name": "Paddock windows", "Description": "Puts popped-out Paddock tabs back where they were", "Version": "1.0" },
   "X-Plasma-API": "javascript",
   "X-Plasma-MainScript": "code/main.js",
   "KPackageStructure": "KWin/Script"

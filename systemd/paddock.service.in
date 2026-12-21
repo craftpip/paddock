@@ -1,12 +1,14 @@
 # Template. install.sh fills in @DIR@ and @NODE@; don't copy this file by hand.
 [Unit]
-Description=Termy - terminals on all your devices in one web page
+Description=Paddock - terminals on all your devices in one web page
 After=network-online.target
 
 [Service]
 WorkingDirectory=@DIR@
 # Node 18's io_uring keeps watching terminals after they close: a full CPU core, and new connections cut off at once.
 Environment=UV_USE_IO_URING=0
+# For PADDOCK_MCP_KEY, see "Agents that work together" in README.md.
+EnvironmentFile=-%h/.config/paddock/env
 ExecStart=@NODE@ @DIR@/server.js
 Restart=always
 RestartSec=3

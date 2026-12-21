@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
 <meta name="theme-color" content="#111922">
-<title>Sign in · Termy</title>
+<title>Sign in · Paddock</title>
 <script src="/themes.js"></script>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23121b26'/%3E%3Cpath d='M4 5l3 3-3 3M8.5 11H12' stroke='%236fb6ec' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
 <style>
 /* The app's icon is the page: a prompt that waits. Asking for a code puts the six places to type it at the same prompt. */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
@@ -45,9 +45,9 @@ footer span{padding:0 10px;color:var(--soft)}
 <body>
 <main><div id="in">
   <div class="prompt" aria-hidden="true"><svg viewBox="0 0 43 64"><path d="M5 5l27 27L5 59"/></svg><i class="bar" id="bar"></i></div>
-  <h1 id="title">Sign in to Termy</h1>
+  <h1 id="title">Sign in to Paddock</h1>
   <p id="lead" role="status"></p>
-  <form id="passwordForm" hidden><input name="username" value="termy" autocomplete="username" hidden><label for="password">Password</label><input class="field" id="password" type="password" autocomplete="current-password" required><button class="main">Sign in</button></form>
+  <form id="passwordForm" hidden><input name="username" value="paddock" autocomplete="username" hidden><label for="password">Password</label><input class="field" id="password" type="password" autocomplete="current-password" required><button class="main">Sign in</button></form>
   <button class="main" id="send" type="button" hidden>Send me a code</button>
   <form id="codeForm" hidden><div class="six" id="six"><span></span><span></span><span></span><span></span><span></span><span></span><input id="code" aria-label="Six-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></div></form>
   <form id="spareForm" hidden><label for="spare">Spare code</label><input class="field" id="spare" inputmode="numeric" autocomplete="off" maxlength="9" required><button class="main">Sign in</button></form>

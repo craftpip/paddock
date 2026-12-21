@@ -1,11 +1,11 @@
 // Runs tmux on a device: directly on this machine, over SSH on the others.
-// Termy uses its own tmux server (`-L termy`) and never reads or edits the user's ~/.tmux.conf.
+// Paddock uses its own tmux server (`-L paddock`) and never reads or edits the user's ~/.tmux.conf.
 const { execFile } = require('child_process');
 const path = require('path');
 const pty = require('node-pty');
 
 const HISTORY = 10000;
-const TMUX = 'tmux -u -L termy -f /dev/null';
+const TMUX = 'tmux -u -L paddock -f /dev/null';
 const SETUP = 'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"; export PATH; ';
 
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
@@ -21,7 +21,7 @@ function sshArgs(d, { tty = false, dataDir }) {
     '-o', 'StrictHostKeyChecking=accept-new', '-o', 'LogLevel=ERROR'];
   // Short commands share one connection. A terminal gets its own: sshd allows only 10 sessions per connection.
   if (tty) a.push('-tt', '-o', 'ControlPath=none');
-  else a.push('-o', 'ControlMaster=auto', '-o', `ControlPath=${path.join(process.env.XDG_RUNTIME_DIR || dataDir, 'termy-%C')}`, '-o', 'ControlPersist=10m');
+  else a.push('-o', 'ControlMaster=auto', '-o', `ControlPath=${path.join(process.env.XDG_RUNTIME_DIR || dataDir, 'paddock-%C')}`, '-o', 'ControlPersist=10m');
   if (d.port) a.push('-p', String(d.port));
   if (d.hostKeyAlias) a.push('-o', `HostKeyAlias=${d.hostKeyAlias}`);
   a.push(d.ssh);
@@ -64,11 +64,13 @@ function create(d, session, { dir, command, cols, rows }, dataDir) {
   return run(d, [
     `cd ${qPath(dir)} 2>/dev/null || exit 41`,
     'command -v tmux >/dev/null 2>&1 || exit 42',
+    // PADDOCK says which tab this is, for agents that talk to each other. tmux before 3.2 can't set it; they can ask tmux then.
+    `case "$(tmux -V)" in *" "[012].*|*" 3."[01]*) e=;; *) e=-ePADDOCK=${session};; esac`,
     `${scope}${TMUX} start-server \\; set-option -g history-limit ${HISTORY} \\; set-option -g status off`
       + ' \\; set-option -g escape-time 10 \\; set-option -g default-terminal screen-256color'
       // No alternate screen on the outer terminal, so output lands in the browser's scrollback.
       + " \\; set-option -g terminal-overrides 'xterm*:smcup@:rmcup@:Tc'"
-      + ` \\; new-session -d -s ${session} -c "$PWD" -x ${cols} -y ${rows} || exit 43`,
+      + ` \\; new-session -d -s ${session} $e -c "$PWD" -x ${cols} -y ${rows} || exit 43`,
     command ? `${TMUX} send-keys -t =${session}: -l -- ${q(command)} && ${TMUX} send-keys -t =${session}: Enter` : 'true',
   ].join('\n'), dataDir, 20000);
 }
@@ -81,11 +83,18 @@ async function status(d, session, dataDir) {
 
 /** A checksum of the text on screen, for each session that printed something in the last seconds: a Map, or null when the device can't say.
  *  The text, because some programs (Antigravity) keep redrawing the same screen while they wait. */
-async function screens(d, dataDir) {
+async function screens(d, dataDir, within = 4) {
   const r = await run(d, `now=$(date +%s); ${TMUX} list-windows -a -F '#{session_name} #{window_activity}' 2>/dev/null | while read -r s at; do
-[ $((now - at)) -gt 4 ] || echo "$s $(${TMUX} capture-pane -p -t "=$s:" 2>/dev/null </dev/null | cksum)"; done; true`, dataDir);
+[ $((now - at)) -gt ${+within} ] && continue; c=$(${TMUX} capture-pane -p -t "=$s:" 2>/dev/null </dev/null)
+echo "$s $(printf '%s\n' "$c" | cksum | tr ' ' :) $(printf '%s\n' "$c" | grep -v '^[[:space:]]*$' | tail -n 8 | base64 | tr -d '\n')"; done; true`, dataDir);
   if (r.code !== 0) return null;
-  return new Map(r.out.trim().split(/\r?\n/).filter(Boolean).map((x) => [x.slice(0, x.indexOf(' ')), x.slice(x.indexOf(' ') + 1)]));
+  return new Map(r.out.trim().split(/\r?\n/).filter(Boolean).map((x) => { const [s, sum, end = ''] = x.split(' '); return [s, { sum, asks: asks(Buffer.from(end, 'base64').toString()) }]; }));
+}
+/** Is the program asking the user something? The last lines of a question say which key answers it (Claude, Codex, opencode, Antigravity), or it ends in (y/n) or a password. */
+function asks(screen) {
+  const end = screen.split('\n').map((l) => l.replace(/[\u2500-\u259f|]/g, ' ').trim()).filter(Boolean).slice(-3);
+  return /\((y|yes)\/(n|no)\)[\s:?]*$|\[y\/n\][\s:?]*$|\bpass(word|phrase)\b[^:]*:$/i.test(end.at(-1) || '')
+    || end.some((l) => !/^[❯›>]/.test(l) && /\b(enter|esc) (to )?(confirm|select|submit|continue|cancel|dismiss|reject)\b|\(esc\)$/i.test(l)); // a line with a mark in front is what the user is typing
 }
 
 /** Have tmux paint the whole screen again in the browser. */
@@ -99,26 +108,56 @@ async function foreground(d, session, dataDir) {
   return { offline: r.offline, name: r.out.trim() };
 }
 
+/** One look at some sessions: session -> { at: 'run' | 'prompt' | 'ended', sum: checksum of the text on screen, title }, or null when the device can't say. */
+async function glance(d, sessions, dataDir) {
+  const r = await run(d, `for s in ${sessions.join(' ')}; do p=$(${TMUX} display-message -p -t "=$s:" '#{pane_pid}' 2>/dev/null </dev/null); [ -n "$p" ] || { echo "$s ended"; continue; }
+at=run; [ "$(ps -o tpgid= -p "$p" | tr -d ' ')" = "$p" ] && at=prompt
+echo "$s $at $(${TMUX} capture-pane -p -t "=$s:" 2>/dev/null </dev/null | cksum) $(${TMUX} display-message -p -t "=$s:" '#{pane_title}' </dev/null)"; done; true`, dataDir);
+  if (r.code !== 0) return null;
+  return new Map(r.out.trim().split(/\r?\n/).map((x) => { const [s, at, a, b, ...title] = x.split(' '); return [s, { at, sum: `${a} ${b}`, title: title.join(' ').replace(/[\x00-\x1f\x7f]/g, '') }]; }));
+}
+
+/** The last lines of a session as plain text, with the lines above the screen. */
+const capture = (d, session, lines, dataDir) => run(d, `${TMUX} capture-pane -p -J -t =${session}: -S -${lines}`, dataDir);
+
+/** What someone would see before typing in a session: { code, at, before: the text left of the cursor, screen }. */
+async function peek(d, session, dataDir) {
+  const r = await run(d, `p=$(${TMUX} display-message -p -t =${session}: '#{pane_pid}' 2>/dev/null); [ -n "$p" ] || exit 44
+at=run; [ "$(ps -o tpgid= -p "$p" | tr -d ' ')" = "$p" ] && at=prompt
+set -- $(${TMUX} display-message -p -t =${session}: '#{cursor_x} #{cursor_y}'); echo "$at $1"
+${TMUX} capture-pane -p -t =${session}: -S "$2" -E "$2"; ${TMUX} capture-pane -p -t =${session}:`, dataDir);
+  const [first, line = '', ...screen] = r.out.split(/\r?\n/); const [at, x] = first.split(' ');
+  return { ...r, at, before: [...line].slice(0, +x).join(''), screen: screen.join('\n') };
+}
+
+/** Type text as a paste, so that a new line in it doesn't send it. Enter follows a moment later: some agents take a quick one as part of the paste. */
+const type = (d, session, text, enter, dataDir, agentOnly) => run(d, `${agentOnly // a message must never end up in a shell, as a command
+  ? `p=$(${TMUX} display-message -p -t =${session}: '#{pane_pid}' 2>/dev/null); [ -n "$p" ] || exit 44; [ "$(ps -o tpgid= -p "$p" | tr -d ' ')" != "$p" ] || exit 52\n` : ''}b=paddock-$$; ${TMUX} load-buffer -b "$b" - && ${TMUX} paste-buffer -p -d -b "$b" -t =${session}: || exit 44
+${enter ? `sleep 0.5; ${TMUX} send-keys -t =${session}: Enter` : 'true'}`, dataDir, 15000, text);
+
+/** Press keys, by tmux's names for them. */
+const press = (d, session, keys, dataDir) => run(d, keys.map((k) => `${TMUX} send-keys -t =${session}: ${q(k)} || exit 44`).join('\nsleep 0.1\n'), dataDir, 20000);
+
 /** What is installed there: { names, hermes: profiles, openclaw: agents }. On a container device it looks inside the container.
  *  Elsewhere it needs the user's login shell: agents are often on a PATH set in ~/.bashrc. */
 async function installed(d, names, dataDir) {
-  const look = `for c in ${names.join(' ')}; do command -v "$c" >/dev/null 2>&1 && echo "termy:$c"; done
-for p in "$HOME"/.hermes/profiles/*/ "$HOME"/.openclaw/agents/*/; do [ -d "$p" ] && echo "termysub:$p"; done; true`;
+  const look = `for c in ${names.join(' ')}; do command -v "$c" >/dev/null 2>&1 && echo "paddock:$c"; done
+for p in "$HOME"/.hermes/profiles/*/ "$HOME"/.openclaw/agents/*/; do [ -d "$p" ] && echo "paddocksub:$p"; done; true`;
   const r = await run(d, d.container
     ? `docker exec ${q(d.container)} true 2>/dev/null || exit 45; docker exec ${q(d.container)} sh -c ${q(look)} 2>/dev/null`
     : `"\${SHELL:-/bin/sh}" -lic ${q(look)} 2>/dev/null </dev/null`, dataDir, 20000);
-  const subs = (kind) => [...r.out.matchAll(/^termysub:.*\/\.(hermes|openclaw)\/\w+\/([\w.-]+)\/\r?$/gm)].filter((m) => m[1] === kind).map((m) => m[2]);
-  return { ...r, names: names.filter((n) => r.out.split(/\r?\n/).includes(`termy:${n}`)), hermes: subs('hermes'), openclaw: subs('openclaw') };
+  const subs = (kind) => [...r.out.matchAll(/^paddocksub:.*\/\.(hermes|openclaw)\/\w+\/([\w.-]+)\/\r?$/gm)].filter((m) => m[1] === kind).map((m) => m[2]);
+  return { ...r, names: names.filter((n) => r.out.split(/\r?\n/).includes(`paddock:${n}`)), hermes: subs('hermes'), openclaw: subs('openclaw') };
 }
 
 /** The device's running containers and the agents in each: [{ container, agents }], the ones with agents first. */
 async function scanContainers(d, names, dataDir) {
   const look = `for c in ${names.join(' ')}; do command -v "$c" >/dev/null 2>&1 && echo "$c"; done; true`;
   const r = await run(d, `command -v docker >/dev/null 2>&1 || exit 47; list=$(docker ps --format '{{.Names}}' 2>/dev/null) || exit 47
-[ -n "$list" ] || exit 0; printf 'termy:%s\n' $list
-printf '%s\n' "$list" | xargs -P 8 -I{} sh -c 'for a in $(timeout 8 docker exec "$1" sh -c "$2" 2>/dev/null); do echo "termy:$1:$a"; done' sh {} ${q(look)}; true`, dataDir, 30000);
+[ -n "$list" ] || exit 0; printf 'paddock:%s\n' $list
+printf '%s\n' "$list" | xargs -P 8 -I{} sh -c 'for a in $(timeout 8 docker exec "$1" sh -c "$2" 2>/dev/null); do echo "paddock:$1:$a"; done' sh {} ${q(look)}; true`, dataDir, 30000);
   const all = new Map();
-  for (const [, name, agent] of r.out.matchAll(/^termy:([\w.-]+)(?::(\S+))?$/gm)) {
+  for (const [, name, agent] of r.out.matchAll(/^paddock:([\w.-]+)(?::(\S+))?$/gm)) {
     if (!all.has(name)) all.set(name, []);
     if (names.includes(agent)) all.get(name).push(agent);
   }
@@ -148,10 +187,19 @@ printf '%s\\n' "\${as%% *}" "$home" "$dir"`, dataDir, 20000);
   return { ...r, user, home, dir: at };
 }
 
-/** Ending a tab only ends `docker exec` on the device; the agent inside would keep running. Find it by its TERMY mark.
+/** Ending a tab only ends `docker exec` on the device; the agent inside would keep running. Find it by its PADDOCK mark.
  *  This runs as the agent's own user: root in a container may not read another user's /proc/<pid>/environ. */
 const killInContainer = (d, { container, user }, session, dataDir) => run(d, `docker exec -u ${q(user || '0')} ${q(container)} sh -c ${q(
-  `for s in TERM KILL; do for p in /proc/[0-9]*; do tr "\\0" "\\n" <"$p/environ" 2>/dev/null | grep -qx "TERMY=${session}" && kill -$s "\${p#/proc/}"; done; [ $s = KILL ] || sleep 2; done; true`)} >/dev/null 2>&1; true`, dataDir);
+  `for s in TERM KILL; do for p in /proc/[0-9]*; do tr "\\0" "\\n" <"$p/environ" 2>/dev/null | grep -qx "PADDOCK=${session}" && kill -$s "\${p#/proc/}"; done; [ $s = KILL ] || sleep 2; done; true`)} >/dev/null 2>&1; true`, dataDir);
+
+/** Which conversation the Claude in a session has open: its id, 'new' when nothing was said yet, or '' when that isn't known. */
+async function conversation(d, session, dataDir) {
+  const r = await run(d, `p=$(${TMUX} display-message -p -t =${session}: '#{pane_pid}' 2>/dev/null); [ -n "$p" ] || exit 0
+for c in $(pgrep -P "$p"); do f=$HOME/.claude/sessions/$c.json; [ -f "$f" ] || continue
+id=$(sed -n 's/.*"sessionId" *: *"\\([0-9a-f-]*\\)".*/\\1/p' "$f" | head -n 1); [ -n "$id" ] || continue
+[ -n "$(find "$HOME/.claude/projects" -maxdepth 2 -name "$id.jsonl" 2>/dev/null)" ] && echo "$id" || echo new; exit; done; true`, dataDir, 8000);
+  return /^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|new)$/.exec(r.out.trim())?.[1] || '';
+}
 
 const kill = (d, session, dataDir) => run(d, `${TMUX} kill-session -t =${session} 2>/dev/null; true`, dataDir);
 
@@ -160,8 +208,8 @@ async function putFile(d, { name, data, user }, dataDir) {
   const save = (dir) => `umask 077; f=${dir}; mkdir -p "$f" || exit 48; find "$f" -type f -mtime +7 -delete 2>/dev/null
 f=$f/${q(name)}; cat >"$f" && [ "$(wc -c <"$f")" -eq ${data.length} ] || { rm -f "$f"; exit 48; }; echo "$f"`;
   const r = await run(d, d.container
-    ? `docker exec -i ${user ? `-u ${q(user)} ` : ''}${q(d.container)} sh -c ${q(save('/tmp/termy-$(id -u)'))}`
-    : save('"$HOME/.cache/termy"'), dataDir, 90000, data);
+    ? `docker exec -i ${user ? `-u ${q(user)} ` : ''}${q(d.container)} sh -c ${q(save('/tmp/paddock-$(id -u)'))}`
+    : save('"$HOME/.cache/paddock"'), dataDir, 90000, data);
   return { ...r, path: r.out.trim() };
 }
 
@@ -193,12 +241,12 @@ async function history(d, session, dataDir) {
   return r.code === 0 ? r.out.replace(/\r?\n$/, '') : '';
 }
 
-/** A real PTY on `tmux attach`. `-d` detaches whoever else was attached. */
+/** A real PTY on `tmux attach`. `set-clipboard on` lets a program in it copy to the browser's clipboard. `-d` detaches whoever else was attached. */
 function attach(d, session, { cols, rows }, dataDir) {
-  const [cmd, args] = argv(d, `${TMUX} set-option -gw fill-character ' ' 2>/dev/null; ${TMUX} set-option -sq 'terminal-features[97]' 'xterm*:hyperlinks' 2>/dev/null; exec ${TMUX} attach-session -t =${session}`, { tty: true, dataDir });
+  const [cmd, args] = argv(d, `${TMUX} set-option -gw fill-character ' ' 2>/dev/null; ${TMUX} set-option -sq 'terminal-features[97]' 'xterm*:hyperlinks' 2>/dev/null; ${TMUX} set-option -s set-clipboard on 2>/dev/null; exec ${TMUX} attach-session -t =${session}`, { tty: true, dataDir });
   return pty.spawn(cmd, args, {
     name: 'xterm-256color', cols, rows, cwd: '/', env: { ...process.env, TERM: 'xterm-256color' },
   });
 }
 
-module.exports = { q, qPath, argv, run, folderExists, create, status, screens, foreground, installed, scanContainers, containerSetup, killInContainer, kill, repaint, folders, history, putFile, getFile, attach };
+module.exports = { q, qPath, argv, run, folderExists, create, status, screens, asks, foreground, glance, peek, capture, type, press, installed, scanContainers, containerSetup, killInContainer, conversation, kill, repaint, folders, history, putFile, getFile, attach };

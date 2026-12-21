@@ -12,11 +12,18 @@ async function api(method, url, body) {
   let r;
   try {
     r = await fetch('/api/' + url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
-  } catch { throw new Error("Can't reach Termy. Check your connection."); }
+  } catch { throw new Error("Can't reach Paddock. Check your connection."); }
   if (r.status === 401) { location.reload(); throw new Error('Signed out.'); }
   const data = await r.json();
   if (!r.ok) throw Object.assign(new Error(data.error), { status: r.status });
   return data;
+}
+
+/** Fades from as visible as it is now, which may be halfway in or not at all. */
+function fadeAway(e, then) {
+  const now = getComputedStyle(e).opacity;
+  e.style.opacity = now; e.dataset.gone = '1';
+  return setTimeout(then, now === '0' ? 0 : 400);
 }
 
 // ---------- text size, remembered by each browser
@@ -70,7 +77,10 @@ $('signOut').onclick = async () => {
 let offer = null; // the browser's own install question, kept until the button is pressed
 const isApp = matchMedia('(display-mode: standalone)');
 const drawInstall = () => { $('install').hidden = !!POP || isApp.matches || !!navigator.standalone; };
-drawInstall(); isApp.addEventListener('change', drawInstall);
+const MOD = /Mac/.test(navigator.platform) ? 'metaKey' : 'ctrlKey'; // of the app's own keys, see appKeys()
+const appHint = (text, key) => (isApp.matches ? `${text} (${MOD === 'ctrlKey' ? 'Ctrl+' : '⌘'}${key})` : text);
+const drawApp = () => { drawInstall(); $('add').title = appHint('New tab', 'T') + (isApp.matches ? `\n${appHint('Reopen closed tab', MOD === 'ctrlKey' ? 'Shift+T' : '⇧T')}` : ''); };
+drawApp(); isApp.addEventListener('change', drawApp);
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e; drawInstall(); });
 addEventListener('appinstalled', () => { offer = null; $('install').hidden = true; });
 $('install').onclick = () => {
@@ -78,8 +88,8 @@ $('install').onclick = () => {
   if (offer) { offer.prompt(); offer = null; return; } // an offer works once; the browser sends a new one if it was declined
   $('installHow').textContent = /iPhone|iPad|Macintosh/.test(navigator.userAgent) && /^((?!Chrome|Chromium|CriOS|Firefox|Edg).)*$/.test(navigator.userAgent)
     ? (touch ? 'Press Share in Safari, then Add to Home Screen.' : 'In Safari, choose File, then Add to Dock.')
-    : isSecureContext ? "Open the browser's menu and choose Install app or Add to Home screen. If it isn't there, Termy may already be installed, or this browser can't install apps."
-    : `This address (${location.host}) isn't secure, so the browser won't install Termy as an app. It needs an https:// address.`;
+    : isSecureContext ? "Open the browser's menu and choose Install app or Add to Home screen. If it isn't there, Paddock may already be installed, or this browser can't install apps."
+    : `This address (${location.host}) isn't secure, so the browser won't install Paddock as an app. It needs an https:// address.`;
   $('installer').showModal();
 };
 $('installClose').onclick = () => $('installer').close();
@@ -87,6 +97,15 @@ $('installClose').onclick = () => $('installer').close();
 const keysShown = () => !$('app').classList.contains('nokeys');
 const showKeys = (on) => $('app').classList.toggle('nokeys', !on);
 if (touch) showKeys(false); // a tap on the terminal brings them
+
+/** Put text on the clipboard. Browsers offer the modern way on secure addresses only. */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* the old way */ }
+  let done = false;
+  const put = (e) => { e.clipboardData.setData('text/plain', text); e.preventDefault(); e.stopImmediatePropagation(); done = true; };
+  document.addEventListener('copy', put, true);
+  try { return document.execCommand('copy') && done; } finally { document.removeEventListener('copy', put, true); }
+}
 
 // ---------- one terminal
 class Pane {
@@ -104,6 +123,7 @@ class Pane {
       ...(touch ? { overviewRuler: { width: 1 } } : {}), // no room kept for a scrollbar: you scroll by dragging
       fontFamily: '"Cascadia Code","Fira Code","DejaVu Sans Mono",Menlo,monospace',
       theme: terminalTheme(), minimumContrastRatio: terminalContrast(),
+      macOptionClickForcesSelection: true, // Option on a Mac, Shift elsewhere: select here although the program asked for the mouse
     });
     this.fit = new FitAddon.FitAddon();
     this.term.loadAddon(this.fit);
@@ -117,15 +137,27 @@ class Pane {
         if (e.type === 'keydown') { e.preventDefault(); setFont(k === '0' ? FONT.normal : fontSize + (k === '-' ? -1 : 1)); }
         return false;
       }
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && ((k === 'c' && this.term.hasSelection()) || k === 'v')) return false;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'c') {
+        // Copy what is selected, or what the program itself just copied: passed on it would stop the program, or empty the line being written.
+        // Once only: the next Ctrl+C is for the program again. Ctrl+Shift+C would open the browser's developer tools.
+        const text = this.term.getSelection() || (this.copied && Date.now() - this.copied.at < 15000 ? this.copied.text : '');
+        if (text || e.shiftKey) {
+          if (e.type === 'keydown') { e.preventDefault(); this.copied = null; if (text) { this.copy(text); this.term.clearSelection(); } }
+          return false;
+        }
+      }
+      if (e.type === 'keydown' && !['Control', 'Meta', 'Shift', 'Alt'].includes(e.key)) this.copied = null;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && k === 'v') return false;
       return true;
     });
     // The wheel must never turn into arrow keys inside a full-screen program.
     this.term.attachCustomWheelEventHandler(() => this.term.buffer.active.type !== 'alternate');
+    this.holdToSelect(); // before the next one: a finger that selects must not scroll
     this.dragToScroll();
     this.zoomText();
     this.takeFiles();
     this.openLinks();
+    this.takeCopies();
     if (touch) this.tapForKeys();
     this.watch = new ResizeObserver(() => {
       if (!sizing) return this.resize();
@@ -172,6 +204,68 @@ class Pane {
     });
   }
 
+  /** Full-screen programs (Claude, opencode) select text themselves and hand the copy to the terminal, as OSC 52. Pass it on to this device.
+   *  Only right after the user did something here: what a terminal prints must not change the clipboard by itself. */
+  takeCopies() {
+    let used = 0;
+    for (const what of ['pointerdown', 'pointerup', 'keydown']) this.root.addEventListener(what, () => { used = Date.now(); }, { capture: true, passive: true });
+    this.term.parser.registerOscHandler(52, (data) => {
+      const code = data.slice(data.indexOf(';') + 1);
+      if (!code || code === '?' || Date.now() - used > 5000 || !document.hasFocus()) return true; // `?` asks what is on the clipboard: never answered
+      let text; try { text = new TextDecoder().decode(Uint8Array.from(atob(code), (c) => c.charCodeAt(0))); } catch { return true; }
+      this.copied = { text, at: Date.now() };
+      this.copy(text);
+      return true;
+    });
+    // Selecting here copies too, so that it is the same in every tab.
+    this.host.addEventListener('pointerdown', (e) => {
+      this.copied = null;
+      if (e.pointerType !== 'mouse' || e.button) return;
+      window.addEventListener('pointerup', () => setTimeout(() => { const text = this.term.getSelection(); if (text.trim()) this.copy(text); }), { once: true }); // also when let go outside
+    }, { capture: true, passive: true });
+  }
+  async copy(text) {
+    const ok = await copyText(text);
+    this.hint(ok ? 'Copied' : touch ? "The browser didn't allow copying." : "The browser didn't allow copying. Press Ctrl+C.", ok ? 1200 : 5000);
+  }
+
+  /** On a phone: hold a word to select it, drag on for more, let go to copy. Also in programs that asked for the mouse. */
+  holdToSelect() {
+    const screen = this.term.element.querySelector('.xterm-screen');
+    let wait; let from = null; let at = null;
+    const cell = (t) => {
+      const r = screen.getBoundingClientRect(); const within = (n, max) => Math.max(0, Math.min(max - 1, Math.floor(n)));
+      return (within((t.clientY - r.top) / r.height * this.term.rows, this.term.rows) + this.term.buffer.active.viewportY) * this.term.cols + within((t.clientX - r.left) / r.width * this.term.cols, this.term.cols);
+    };
+    const select = (a, b) => this.term.select(a % this.term.cols, Math.floor(a / this.term.cols), b - a + 1);
+    const stop = () => { clearTimeout(wait); from = null; };
+    this.host.addEventListener('touchstart', (e) => {
+      stop(); this.term.clearSelection();
+      if (e.touches.length !== 1) return;
+      at = { clientX: e.touches[0].clientX, clientY: e.touches[0].clientY };
+      wait = setTimeout(() => {
+        const n = cell(at); const cols = this.term.cols; const line = this.term.buffer.active.getLine(Math.floor(n / cols));
+        const part = (x) => { const c = line?.getCell(x); return !!c && (!c.getWidth() || /[^\s│┃|]/.test(c.getChars())); };
+        let a = n % cols; let b = a;
+        if (part(a)) { while (a > 0 && part(a - 1)) a--; while (b < cols - 1 && part(b + 1)) b++; }
+        from = { a: n - n % cols + a, b: n - n % cols + b };
+        select(from.a, from.b); navigator.vibrate?.(10);
+      }, 450);
+    }, { capture: true, passive: true });
+    this.host.addEventListener('touchmove', (e) => {
+      const t = e.touches[0];
+      if (!from) { if (Math.hypot(t.clientX - at.clientX, t.clientY - at.clientY) > 8) clearTimeout(wait); return; }
+      e.preventDefault(); e.stopImmediatePropagation();
+      const n = cell(t); select(Math.min(from.a, n), Math.max(from.b, n));
+    }, { capture: true, passive: false });
+    this.host.addEventListener('touchend', (e) => {
+      const text = from && this.term.getSelection(); if (from) e.preventDefault(); // not a tap: the keyboard stays as it is
+      stop(); if (text?.trim()) this.copy(text);
+    }, { capture: true, passive: false });
+    this.host.addEventListener('touchcancel', stop, { capture: true, passive: true });
+    if (touch) this.host.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); }, true); // xterm would open the keyboard
+  }
+
   async showFile(paths) {
     const names = paths.flatMap((p) => {
       if (!/^file:/i.test(p)) return [p];
@@ -182,7 +276,7 @@ class Pane {
     this.hint(`Opening ${name}…`);
     try {
       let r;
-      try { r = await fetch(`/api/tabs/${this.tab.id}/file?${new URLSearchParams([...new Set(names)].map((p) => ['path', p]))}`); } catch { throw new Error("Termy can't be reached."); }
+      try { r = await fetch(`/api/tabs/${this.tab.id}/file?${new URLSearchParams([...new Set(names)].map((p) => ['path', p]))}`); } catch { throw new Error("Paddock can't be reached."); }
       if (!r.ok) throw new Error((await r.json()).error);
       const file = await r.blob(); this.hint();
       await viewFile(decodeURIComponent(r.headers.get('X-Path')), file, this.tab.device);
@@ -258,7 +352,7 @@ class Pane {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = this.ws = new WebSocket(`${proto}://${location.host}/ws/${this.tab.id}?cols=${this.term.cols}&rows=${this.term.rows}&v=${document.documentElement.dataset.v}`);
     if (this.old) this.old.close();
-    setTimeout(() => { if (ws === this.ws && !this.ready && ws.readyState < 2 && this.note.hidden) this.say('Connecting…'); }, 500);
+    setTimeout(() => { if (ws === this.ws && !this.ready && ws.readyState < 2 && (this.note.hidden || this.note.dataset.gone)) this.linking('Connecting…'); }, 500);
     setTimeout(() => { if (ws === this.ws && !this.ready && ws.readyState < 2) ws.onclose({ code: 0 }); }, 15000); // stuck: try a new one
     let first = true;
     ws.onmessage = ({ data }) => {
@@ -279,7 +373,7 @@ class Pane {
       this.ready = false; drawStatus();
       if (code === 4004) { load().catch(() => {}); return this.ended(); }
       if (code === 4401) return location.reload();
-      this.say(code === 4002 ? `Can't reach ${deviceName(this.tab.device)}. Trying again…` : 'Connection lost. Reconnecting…');
+      this.linking(code === 4002 ? `Can't reach ${deviceName(this.tab.device)}. Trying again…` : 'Connection lost. Reconnecting…');
       clearTimeout(this.retry); this.retry = setTimeout(() => { this.retry = null; this.connect(); }, this.delay);
       this.delay = Math.min(this.delay * 2, 10000);
     };
@@ -308,7 +402,18 @@ class Pane {
     catch (e) { this.say(e.message, 'Try again', () => this.restart(resume)); }
   }
 
+  /** While it connects: the agent's icon, with a light running below it. Another text leaves the movement as it is. */
+  linking(text) {
+    const on = !this.note.hidden && this.note.querySelector('.linking');
+    if (on) { clearTimeout(this.going); delete this.note.dataset.gone; this.note.style.opacity = ''; on.lastChild.textContent = text; return; }
+    this.say(' '); this.note.replaceChildren(el('div', { className: 'linking', role: 'status' }, glyph(this.tab), el('i', {}), el('span', { textContent: text })));
+  }
   say(text, action, fn) {
+    clearTimeout(this.going); delete this.note.dataset.gone;
+    if (!text && !this.note.hidden && this.note.querySelector('.linking')) { // connected: it fades away over the terminal
+      this.going = fadeAway(this.note, () => { this.note.replaceChildren(); this.say(); }); return;
+    }
+    this.note.style.opacity = '';
     this.note.hidden = !text;
     this.note.replaceChildren(text || '');
     if (action) this.note.append(el('button', { className: 'btn main', textContent: action, onclick: fn }));
@@ -389,9 +494,16 @@ class Pane {
 for (const type of ['dragover', 'drop']) addEventListener(type, (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 
 // ---------- tabs in their own windows
+/** A pop-up has the icon of its agent, so the windows can be told apart. */
+function windowIcon(t) {
+  const g = glyph(t); const c = g.style.getPropertyValue('--c'); const color = /^#/.test(c) ? c : '#e6edf3'; const solid = !!g.querySelector('.solid');
+  const art = g.innerHTML.replace('<svg ', `<svg x="5" y="5" width="22" height="22" color="${color}" fill="${solid ? color : 'none'}" stroke="${solid ? 'none' : color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" `);
+  const href = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#121b26"/>${art}</svg>`)}`;
+  const link = document.querySelector('link[rel=icon]'); if (link.href !== href) link.href = href;
+}
 // The main page and the windows talk over a channel, so this also works after either one is reloaded.
 const popped = new Set();
-const channel = new BroadcastChannel('termy');
+const channel = new BroadcastChannel('paddock');
 channel.onmessage = ({ data: { type, id } }) => {
   if (POP) {
     if (type === 'who') channel.postMessage({ type: 'here', id: POP });
@@ -411,7 +523,7 @@ function openWindow(t, nth = 0, spot = null) {
   let at = { x: screenX + 60 + (nth % 8) * 44, y: screenY + 60 + (nth % 8) * 36, w: 900, h: 600 };
   try { at = JSON.parse(localStorage.getItem(`window:${t.name}`)) || at; } catch { /* use the default */ }
   if (spot) Object.assign(at, spot);
-  const name = `termy-${t.id}`;
+  const name = `paddock-${t.id}`;
   if (popped.has(t.id)) { channel.postMessage({ type: 'focus', id: t.id }); window.open('', name)?.focus(); return true; }
   if (!window.open(`/?pop=${t.id}`, name, `popup,width=${at.w},height=${at.h},left=${at.x},top=${at.y}`)) return false;
   popped.add(t.id); panes.get(t.id)?.away(); // don't wait for the window to say so
@@ -450,7 +562,53 @@ addEventListener('keydown', (e) => {
     const n = state.tabs.length; const i = state.tabs.findIndex((t) => t.id === active);
     if (n > 1) show(state.tabs[(i + (e.shiftKey ? n - 1 : 1)) % n].id);
   }
+  appKeys(e);
 }, true);
+/** The keys of a browser's tabs, in the installed app: close, new, reopen, and the first to the ninth. On a Mac with Cmd, so Ctrl stays the terminal's. */
+let closing = null; let reopening = false;
+async function appKeys(e) {
+  if (!e[MOD] || e.ctrlKey === e.metaKey || e.altKey || !(isApp.matches || POP)) return;
+  const k = e.key.toLowerCase(); const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
+  if (e.shiftKey ? k !== 't' || POP : k !== 'w' && (POP || (k !== 't' && !digit))) return;
+  e.stopPropagation(); // not for the terminal
+  if (POP) return; // the browser closes the window, and the tab goes back
+  const open = [...document.querySelectorAll('dialog[open]')].at(-1);
+  if (k === 'w' && !open && !state.tabs.length) return; // nothing left to close but the app
+  e.preventDefault();
+  if (e.repeat) return;
+  if (e.shiftKey) { if (!open || open === $('menu')) reopen(); return; }
+  if (open) { if (k === 'w') open.close(); return; }
+  if (k === 't') return openMenu();
+  if (digit) { const t = state.tabs[digit - 1] || (digit === '9' && state.tabs.at(-1)); if (t) show(t.id); return; }
+  const t = state.tabs.find((x) => x.id === active);
+  if (!t || closing) return;
+  closing = closeTab(t);
+  try { await closing; } finally { closing = null; }
+  if (!inWindows() && !document.querySelector('dialog[open]')) panes.get(active)?.term.focus(); // type on in the next one
+}
+/** Bring back the tab that was closed last, here or on another screen. */
+async function reopen() {
+  if (reopening) return;
+  reopening = true;
+  try {
+    await closing; // still on its way out
+    const size = panes.get(active)?.term || { cols: 120, rows: 32 };
+    const t = await api('POST', 'tabs/reopen', { cols: size.cols, rows: size.rows });
+    $('menu').close(); active = t.id; await load(); show(t.id);
+  } catch (e) {
+    if ($('menu').open) $('menuErr').textContent = e.message; else if (panes.get(active)) panes.get(active).hint(e.message, 4000); else ask("Can't reopen it", e.message, 'OK');
+  } finally { reopening = false; }
+}
+// In every dialog Enter presses the main button, and Escape closes it (the browser does that). Another button you moved to yourself is pressed instead.
+addEventListener('keydown', (e) => {
+  const d = [...document.querySelectorAll('dialog[open]')].at(-1);
+  if (e.key !== 'Enter' || !d || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  const at = document.activeElement;
+  if (at?.matches('input')) return; // its form does it
+  if (e.repeat) return e.preventDefault(); // still held from before the dialog came
+  if (d.contains(at) && at.matches('a,button:not([aria-pressed=true])')) return;
+  e.preventDefault(); d.querySelector('[data-main] .open, .foot .btn.main')?.click();
+});
 $('popAll').onclick = switchMode;
 drawMode();
 
@@ -484,7 +642,7 @@ function initials(id) {
   while (n < 3 && n < name.length && others.some((o) => o.startsWith(name.slice(0, n).toLowerCase()))) n++;
   return name[0].toUpperCase() + name.slice(1, n);
 }
-/** A project's letters: Te for termy, MS for medu-server, and one more where two projects would get the same. */
+/** A project's letters: Pa for paddock, MS for medu-server, and one more where two projects would get the same. */
 function projectLetters(name) {
   const code = (s, more) => {
     const words = s.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -500,24 +658,156 @@ function projectLetters(name) {
 function tabGlyph(t) { const g = glyph(t); g.dataset.device = initials(t.device); return g; }
 const deviceIcon = (id) => icon(state.devices.find((d) => d.id === id)?.icon);
 
+/** The sidebar's order: latest activity first, also between devices. It waits while you are pointing at it, so nothing moves away from under the mouse. */
+let order = [];
+function setOrder(recent) {
+  if (!recent || recent.join() === order.join()) return false;
+  if (order.length && (!touch && $('tree').matches(':hover') || beside || $('tree').querySelector(':focus-visible'))) return false;
+  order = recent; return true;
+}
+/** Every open tab has a row in the sidebar: one outside any project is under its device's home folder, or the folder it is in. */
+function rowsOf() {
+  const others = new Map();
+  for (const t of state.tabs) {
+    if (others.has(t.place) || state.projects.some((p) => p.id === t.place)) continue;
+    const home = t.place === `home:${t.device}`;
+    others.set(t.place, { id: t.place, device: t.device, path: home ? '~' : t.path, name: home ? 'Home folder' : t.path.replace(/\/+$/, '').split('/').pop() || t.path, loose: true });
+  }
+  return [...state.projects, ...others.values()];
+}
 function drawTree(now) {
   const rows = [];
-  for (const d of state.devices) {
-    const list = state.projects.filter((p) => p.device === d.id);
+  const place = (p) => { const n = order.indexOf(p.id); return n < 0 ? order.length : n; };
+  const all = rowsOf().sort((a, b) => place(a) - place(b));
+  const first = (d) => { const n = all.findIndex((p) => p.device === d.id); return n < 0 || place(all[n]) === order.length ? order.length : n; };
+  for (const d of [...state.devices].sort((a, b) => first(a) - first(b))) {
+    const list = all.filter((p) => p.device === d.id);
     if (list.length) rows.push(el('div', { className: 'device' }, deviceIcon(d.id), d.name));
     for (const p of list) {
       const open = state.tabs.filter((t) => t.place === p.id);
-      const item = el('div', { className: 'item', title: where(p) },
-        el('button', { className: 'go', onclick: () => { hideDrawer(); choose(p.device, p.id); openMenu(); } }, el('span', { textContent: p.name })));
-      if (open.length || p.resumes) item.append(el('button', { className: 'act cont', textContent: 'Continue', ariaLabel: `Continue ${p.name}`, onclick: () => { hideDrawer(); continueProject(p); } }));
-      item.append(el('button', { className: 'act', innerHTML: PENCIL, title: 'Edit', ariaLabel: `Edit ${p.name}`, onclick: () => edit(p, true) }));
-      if (open.length) item.append(el('span', { className: 'live', title: `Open: ${open.map((t) => t.name).join(', ')}` }, ...open.slice(0, 3).map(glyph), ...(open.length > 3 ? [`+${open.length - 3}`] : [])));
+      const item = el('div', { className: 'item', title: open.length ? '' : where(p) }, // with tabs open, its list says where
+        el('button', { className: 'go', onclick: () => { hideDrawer(); choose(p.device, p.loose ? '' : p.id); openMenu(); } }, ...(p.loose ? [icon(p.path === '~' ? 'home' : 'folder')] : []), el('span', { textContent: p.name })));
+      if (open.length || p.resumes) item.append(el('button', { className: 'act cont', ariaLabel: `Continue ${p.name}`, onclick: () => { hideDrawer(); continueProject(p); } }, el('span', { textContent: 'Continue' })));
+      if (!p.loose) item.append(el('button', { className: 'act', innerHTML: PENCIL, title: 'Edit', ariaLabel: `Edit ${p.name}`, onclick: () => edit(p, true) }));
+      if (open.length) item.append(el('span', { className: 'live' }, ...open.slice(0, 3).map(glyph), ...(open.length > 3 ? [`+${open.length - 3}`] : [])));
       if (now && now.place === p.id) item.dataset.on = '';
+      item.dataset.project = p.id;
+      if (!touch) item.oncontextmenu = (e) => projectMenu(e, p);
+      if (open.length) { item.dataset.tabs = open.map((t) => t.id).join(' '); addLight(item, open[0].id); }
       rows.push(item);
     }
   }
   $('tree').replaceChildren(...(rows.length ? rows : [el('p', { textContent: 'No projects yet. Press + to add one.' })]));
+  drawBeside();
 }
+
+// Beside a project in the sidebar: its open tabs, to go to one. It comes with the mouse, or with → on the keyboard.
+let beside = ''; let besideSoon = 0;
+function drawBeside() {
+  const box = $('beside'); const p = beside && rowsOf().find((x) => x.id === beside);
+  const item = p && $('tree').querySelector(`[data-project="${beside}"][data-tabs]`);
+  if (!item) { beside = ''; box.hidden = true; return; }
+  const had = box.contains(document.activeElement) && document.activeElement.closest('[data-id]')?.dataset.id;
+  box.replaceChildren(el('p', { textContent: where(p) }), ...state.tabs.filter((t) => t.place === p.id).map((t) => {
+    const row = el('div', { className: 'project' }, glyph(t),
+      el('button', { className: 'open', onclick: () => { hideBeside(); hideDrawer(); goTo(t); } }, t.name, el('span', { textContent: t.agentName || '' })));
+    row.dataset.id = t.id;
+    if (t.id === active) { row.dataset.on = ''; row.querySelector('.open').ariaCurrent = 'page'; }
+    addLight(row);
+    return row;
+  }));
+  box.ariaLabel = `Open tabs of ${p.name}`; box.hidden = false;
+  const r = item.getBoundingClientRect();
+  box.style.left = `${Math.min($('side').getBoundingClientRect().right - 3, innerWidth - box.offsetWidth - 6)}px`;
+  box.style.top = `${Math.max(6, Math.min(r.top - 5, innerHeight - box.offsetHeight - 6))}px`;
+  if (had) box.querySelector(`[data-id="${had}"] .open`)?.focus();
+}
+function hideBeside() { clearTimeout(besideSoon); beside = ''; $('beside').hidden = true; }
+function besideOf(id, wait) { clearTimeout(besideSoon); besideSoon = setTimeout(() => { if (id === beside) return; beside = id; drawBeside(); drawWork(); }, wait); }
+$('tree').addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse' || e.buttons) return;
+  besideOf(e.target.closest('[data-tabs]')?.dataset.project || '', beside ? 180 : 90); // slow enough to cross a neighbour on the way to the list
+});
+for (const x of ['tree', 'beside']) $(x).addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') besideOf('', 220); });
+$('beside').addEventListener('pointerenter', () => clearTimeout(besideSoon));
+$('tree').addEventListener('pointerdown', hideBeside); $('tree').addEventListener('scroll', hideBeside);
+$('tree').addEventListener('keydown', (e) => {
+  const id = e.key === 'ArrowRight' && e.target.closest('[data-tabs]')?.dataset.project; if (!id) return;
+  e.preventDefault(); clearTimeout(besideSoon); beside = id; drawBeside(); drawWork(); $('beside').querySelector('.open').focus();
+});
+$('beside').addEventListener('keydown', (e) => {
+  const step = { ArrowUp: -1, ArrowDown: 1 }[e.key]; const all = [...$('beside').querySelectorAll('.open')];
+  if (step) { e.preventDefault(); all.at((all.indexOf(document.activeElement) + step) % all.length).focus(); }
+  if (e.key === 'ArrowLeft' || e.key === 'Escape') { e.preventDefault(); const id = beside; hideBeside(); $('tree').querySelector(`[data-project="${id}"] .go`)?.focus(); }
+});
+$('beside').addEventListener('focusout', (e) => { if (e.relatedTarget && !$('beside').contains(e.relatedTarget)) hideBeside(); });
+
+// ---------- right-click menus: on a tab, a new chat with its agent or another; on a project, a new chat with the agent used there last.
+async function agentsOf(deviceId) {
+  if (!agents.has(deviceId)) agents.set(deviceId, await api('GET', `agents/${deviceId}`));
+  return agents.get(deviceId);
+}
+const hideCtx = () => { $('ctx').hidden = true; };
+/** A row of the menu: it opens a new tab with agent `a` in `place`. */
+function ctxRow(place, a, text, note) {
+  return el('div', { className: 'project' }, glyph(a), el('button', { className: 'open', role: 'menuitem', onclick: async () => {
+    hideCtx(); hideDrawer();
+    try { await openTab(place, a); panes.get(active)?.term.focus(); } catch (e) { await ask("Couldn't open a new chat", e.message, 'OK'); }
+  } }, text, ...(note ? [el('span', { textContent: note })] : [])));
+}
+function showCtx(e, label, rows) {
+  e.preventDefault(); hideBeside();
+  const box = $('ctx'); box.ariaLabel = label; box.replaceChildren(...rows); box.hidden = false;
+  box.style.left = `${Math.max(6, Math.min(e.clientX, innerWidth - box.offsetWidth - 6))}px`;
+  box.style.top = `${Math.max(6, Math.min(e.clientY, innerHeight - box.offsetHeight - 6))}px`;
+  focusCtx();
+}
+const focusCtx = () => { if (!touch) $('ctx').querySelector('.open')?.focus(); }; // for the arrow keys; a finger lifting would take it away again
+const fill = (rows) => { if ($('ctx').hidden) return; const at = $('ctx').getBoundingClientRect(); $('ctx').replaceChildren(...rows); $('ctx').style.top = `${Math.max(6, Math.min(at.top, innerHeight - $('ctx').offsetHeight - 6))}px`; };
+async function tabMenu(e, t) {
+  const me = { id: t.agent, command: t.command };
+  const head = [ctxRow(t.place, me, 'New chat', t.agentName || ''), el('hr'), el('p', { textContent: 'New chat with' })];
+  showCtx(e, `${t.name} menu`, [...head, el('p', { textContent: `Looking for agents on ${deviceName(t.device)}…` })]);
+  let list; try { list = await agentsOf(t.device); } catch (err) { return fill([...head, el('p', { textContent: err.message })]); }
+  const others = list.filter((a) => a.id !== t.agent);
+  fill([...head, ...(others.length ? others.map((a) => ctxRow(t.place, a, a.name)) : [el('p', { textContent: 'No other agents' })])]);
+  focusCtx();
+}
+async function projectMenu(e, p) {
+  const id = p.last || state.tabs.findLast((t) => t.place === p.id)?.agent;
+  showCtx(e, `${p.name} menu`, [el('p', { textContent: p.name })]);
+  let list; try { list = await agentsOf(p.device); } catch (err) { return fill([el('p', { textContent: p.name }), el('p', { textContent: err.message })]); }
+  const a = list.find((x) => x.id === id) || list[0];
+  fill([el('p', { textContent: p.name }), a ? ctxRow(p.id, a, 'New chat', a.name) : el('p', { textContent: `No agents on ${deviceName(p.device)}` })]);
+  focusCtx();
+}
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#ctx')) hideCtx(); }, true);
+/** On a phone a tap and hold opens the menu that a right-click opens with a mouse. `find` gives what was held, or nothing. */
+function holdMenu(box, find, open) {
+  let h = null; let swallow = 0;
+  const stop = () => { clearTimeout(h?.timer); h = null; };
+  box.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || e.button) return;
+    const what = find(e.target); stop(); if (!what) return;
+    h = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    h.timer = setTimeout(() => { h.done = true; navigator.vibrate?.(12); open({ clientX: h.x, clientY: h.y, preventDefault() {} }, what); }, 450);
+  });
+  addEventListener('pointermove', (e) => { if (h && e.pointerId === h.id && !h.done && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 9) stop(); }); // that scrolls
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => { if (h && e.pointerId === h.id) { if (h.done) swallow = performance.now(); stop(); } });
+  box.addEventListener('click', (e) => { if (performance.now() - swallow < 600) { e.stopPropagation(); e.preventDefault(); } }, true); // letting go is not a tap
+  box.addEventListener('contextmenu', (e) => { if (touch) e.preventDefault(); });
+}
+const tabOf = (x) => state.tabs.find((t) => t.id === x.closest('[data-id]')?.dataset.id);
+holdMenu($('tabs'), (x) => !x.closest('.x') && tabOf(x), tabMenu);
+holdMenu($('tree'), (x) => { const id = x.closest('[data-project]')?.dataset.project; return id && rowsOf().find((p) => p.id === id); }, projectMenu);
+addEventListener('blur', hideCtx); addEventListener('resize', hideCtx);
+$('tree').addEventListener('scroll', hideCtx);
+$('ctx').addEventListener('keydown', (e) => {
+  const step = { ArrowUp: -1, ArrowDown: 1 }[e.key]; const all = [...$('ctx').querySelectorAll('.open')];
+  if (step && all.length) { e.preventDefault(); all.at((all.indexOf(document.activeElement) + step) % all.length).focus(); }
+  if (e.key === 'Escape') { e.preventDefault(); hideCtx(); panes.get(active)?.term.focus(); }
+});
+$('ctx').addEventListener('focusout', (e) => { if (e.relatedTarget && !$('ctx').contains(e.relatedTarget)) hideCtx(); });
 
 const fontButton = (text, label, by) => el('button', { textContent: text, title: label, ariaLabel: label, tabIndex: -1, onmousedown: (e) => e.preventDefault(), onclick: () => setFont(fontSize + by) });
 function drawStatus() {
@@ -546,9 +836,9 @@ $('toggle').onclick = () => {
   side(on);
   if (!narrow.matches) localStorage.setItem('side', on ? '1' : '0');
 };
-const dock = () => side(!narrow.matches && localStorage.getItem('side') !== '0');
+const dock = () => { side(!narrow.matches && localStorage.getItem('side') !== '0'); $('app').dataset.live = ''; }; // until here a phone keeps the sidebar closed
 narrow.addEventListener('change', dock); dock();
-document.addEventListener('pointerdown', (e) => { if (narrow.matches && !e.target.closest('#side, #toggle, dialog')) side(false); });
+document.addEventListener('pointerdown', (e) => { if (narrow.matches && !e.target.closest('#side, #toggle, dialog, #ctx')) side(false); });
 
 // ---------- split view: one tab bar, and the terminals side by side. Remembered by each browser; a phone shows one at a time.
 // A layout is a tab id, or { dir: 'row' | 'col', at: where the line is (0 to 1), a, b }.
@@ -691,9 +981,19 @@ function unsplit(id) {
   if (active === id) active = leaves(layout)[0];
   cell = active; render(); panes.get(active)?.term.focus();
 }
-/** The line of text above each terminal in a split. Drag it to move the terminal. */
+/** The project a tab belongs to, with what tells it from its other tabs. Outside any project: its folder. */
+function projectOf(t) {
+  const name = state.projects.find((p) => p.id === t.place)?.name;
+  if (!name) return /^~?\/*$/.test(t.path) ? `Home folder · ${t.name}` : `${t.path.replace(/\/+$/, '').split('/').pop()} · ${t.name}`;
+  return t.name === name || (t.name.startsWith(`${name} `) && /^ \d+$/.test(t.name.slice(name.length))) ? t.name : `${name} · ${t.name}`;
+}
+/** The line of text above each terminal. In a split: drag it to move the terminal. */
 function drawHead(p, t) {
-  p.head.replaceChildren(tabGlyph(t), el('span', { className: 'name', textContent: t.name }), el('button', { innerHTML: CROSS, title: 'Take out of the split (the tab stays open)', ariaLabel: `Take ${t.name} out of the split`, onclick: () => unsplit(t.id) }));
+  const split = shown().length > 1;
+  p.head.replaceChildren(tabGlyph(t), el('span', { className: 'name', textContent: projectOf(t) }), el('span', { className: 'at', textContent: t.path }),
+    ...(split ? [el('button', { innerHTML: CROSS, title: 'Take out of the split (the tab stays open)', ariaLabel: `Take ${t.name} out of the split`, onclick: () => unsplit(t.id) })] : []));
+  p.head.title = `${projectOf(t)}: ${where(t)}`;
+  if (!split) { p.head.onpointerdown = null; return; }
   p.head.onpointerdown = (e) => {
     if (e.button || e.target.closest('button')) return;
     e.preventDefault();
@@ -734,11 +1034,12 @@ narrow.addEventListener('change', () => render());
 /** The last session in a project: its newest open tab, else the last conversation of the agent used there last. */
 async function continueProject(p) {
   const last = state.tabs.findLast((t) => t.place === p.id);
-  if (last) return show(last.id);
+  if (last) return goTo(last);
   try { await openTab(p.id, { id: p.last }, true); } catch (e) { choose(p.device, p.id); openMenu(); $('menuErr').textContent = e.message; }
 }
 
 let late = false; // something changed while a tab was in the user's hand
+let inView = ''; // the tab the bar has scrolled to: after that it stays where you scroll it, until another is chosen
 function render() {
   if (lifted || sizing) { late = true; return; }
   for (const [id, p] of panes) if (!state.tabs.some((t) => t.id === id)) { p.dispose(); panes.delete(id); }
@@ -748,13 +1049,15 @@ function render() {
   if (!POP) localStorage.setItem('tab', active);
   $('pop').hidden = !active;
   const visible = shown();
+  const scrolled = $('tabs').scrollLeft;
   reflow($('tabs'), () => { $('tabs').replaceChildren(...state.tabs.map((t) => {
     const tab = el('div', { className: 'tab', title: where(t) },
       el('button', { className: 'pick', onclick: () => show(t.id) }, tabGlyph(t), el('span', { className: 'name', textContent: t.name })),
-      el('button', { className: 'x', innerHTML: CROSS, ariaLabel: `Close ${t.name}`, onclick: () => closeTab(t) }));
+      el('button', { className: 'x', innerHTML: CROSS, title: appHint('Close tab', 'W'), ariaLabel: `Close ${t.name}`, onclick: () => closeTab(t) }));
     tab.onauxclick = (e) => { if (e.button === 1) closeTab(t); };
+    if (!touch) tab.oncontextmenu = (e) => tabMenu(e, t);
     tab.onmousedown = (e) => { if (e.button === 1) e.preventDefault(); };
-    tab.querySelector('.pick').ariaLabel = `${t.name}, on ${deviceName(t.device)}`; // on a phone only the icon shows, with the project's letters and the number of a "termy 2"
+    tab.querySelector('.pick').ariaLabel = `${t.name}, on ${deviceName(t.device)}`; // on a phone only the icon shows, with the project's letters and the number of a "paddock 2"
     const project = state.projects.find((p) => p.id === t.place)?.name;
     const n = / (\d{1,3})$/.exec(project && t.name.startsWith(project) ? t.name.slice(project.length) : t.name)?.[1] || '';
     if (project || n) tab.querySelector('.glyph').dataset.n = (project ? projectLetters(project) : '') + n;
@@ -768,13 +1071,17 @@ function render() {
   for (const id of visible) {
     const t = state.tabs.find((x) => x.id === id);
     if (!panes.has(id)) panes.set(id, new Pane(t));
-    if (visible.length > 1) drawHead(panes.get(id), t);
+    drawHead(panes.get(id), t);
   }
   for (const [id, p] of panes) { p.root.toggleAttribute('data-on', visible.includes(id)); p.root.toggleAttribute('data-active', id === active); }
+  $('empty').hidden = !!state.tabs.length;
   placePanes();
   drawTree(now); drawStatus(); drawAll(now); drawWork();
-  document.title = POP ? `${now.name} · Termy` : now ? now.name : 'Termy'; // extras/kwin looks for this title
-  $('tabs').querySelector('[data-on]')?.scrollIntoView({ block: 'nearest', inline: narrow.matches ? 'center' : 'nearest' });
+  // extras/kwin looks for the title of a pop-up. In front of the app's own title the browser puts "Paddock - ": without a word between, that reads as the project.
+  document.title = POP ? `${now.name} · Paddock` : !now ? 'Paddock' : isApp.matches ? `Project: ${projectOf(now)}` : now.name;
+  if (POP) windowIcon(now);
+  $('tabs').scrollLeft = scrolled;
+  if (inView !== active) { inView = active; $('tabs').querySelector('[data-on]')?.scrollIntoView({ block: 'nearest', inline: narrow.matches ? 'center' : 'nearest' }); }
 }
 
 /** On a phone the tabs lie over each other, further when there are more of them, but the icon and its letters always stay in sight. Then the row scrolls. */
@@ -792,28 +1099,54 @@ function overlap() {
 addEventListener('resize', overlap);
 
 // Terminals that are working: their tabs are lit from behind.
-let work = new Set();
-function addLight(x) {
+let work = new Set(); let asking = new Set(); // tabs whose agent works, tabs whose agent waits for the user's answer
+function addLight(x, id = x.dataset.id) {
   x.prepend(el('i', { className: 'work' }));
+  const mark = el('i', { className: 'asks', textContent: '?', title: 'Waiting for your answer' }); const end = x.querySelector(':scope>.x, :scope>.live');
+  if (end) end.before(mark); else x.append(mark);
   x.style.setProperty('--glow', x.querySelector('.glyph').style.getPropertyValue('--c') || 'var(--accent)');
   // Every tab has its own pace and place in the movement, taken from its id. Counted from the page's clock, so a redraw doesn't make it jump.
-  const n = parseInt(x.dataset.id.slice(0, 6), 16);
+  const n = parseInt(id.slice(0, 6), 16);
   x.style.setProperty('--pace', `${2.2 + (n % 19) / 10}s`); x.style.setProperty('--pace2', `${3.1 + (n % 23) / 10}s`);
   x.style.setProperty('--since', `${-(performance.now() / 1000 + (n % 97) / 10).toFixed(2)}s`);
 }
-const litAt = new Map(); // tab id -> when its light came on: it fades in once, and a redraw carries on from there
+const lights = new Map(); // tab or project id -> its light: on or going out, since when, and how bright it was then. A redraw carries on from there
+const glowOf = new Map(); // project id -> the colour of its light
+const FADE = 1400; // ms, on and off alike; the same time is in the styles
+function brightness(l, now) {
+  const n = Math.min(1, (now - l.at) / FADE); const part = n * n * (3 - 2 * n);
+  return l.from + ((l.on ? 1 : 0) - l.from) * part;
+}
+/** The light behind a tab or project comes on and goes out slowly, from wherever it is. */
+function light(x, id, on, asks) {
+  x.toggleAttribute('data-asks', asks);
+  const now = performance.now(); let l = lights.get(id);
+  if (on !== !!l?.on && (on || l)) lights.set(id, l = { on, at: now, from: l ? brightness(l, now) : 0 });
+  if (l && !on && now - l.at >= FADE) { lights.delete(id); l = null; }
+  if (l) {
+    const state = on ? 'data-work' : 'data-fade';
+    if (!x.hasAttribute(state) || x.style.getPropertyValue('--from') !== l.from.toFixed(2)) { x.style.setProperty('--lit', `${Math.round(l.at - now)}ms`); x.style.setProperty('--from', l.from.toFixed(2)); }
+  }
+  x.toggleAttribute('data-work', on); x.toggleAttribute('data-fade', !!l && !on);
+  x.querySelector('.pick, .open, .go').ariaDescription = asks ? 'Waiting for your answer' : on ? 'Working' : '';
+}
 function drawWork() {
-  for (const id of work) if (!litAt.has(id)) litAt.set(id, performance.now());
-  for (const id of litAt.keys()) if (!work.has(id)) litAt.delete(id);
-  for (const x of document.querySelectorAll('#tabs [data-id], #tabList [data-id]')) {
-    const on = work.has(x.dataset.id);
-    if (on && !x.hasAttribute('data-work')) x.style.setProperty('--lit', `${Math.round(litAt.get(x.dataset.id) - performance.now())}ms`);
-    x.toggleAttribute('data-work', on); x.querySelector('.pick, .open').ariaDescription = on ? 'Working' : '';
+  $('all').toggleAttribute('data-asks', state.tabs.some((t) => asking.has(t.id))); // on a phone the tab may be out of sight
+  for (const x of document.querySelectorAll('#tabs [data-id], #tabList [data-id], #beside [data-id]')) light(x, x.dataset.id, work.has(x.dataset.id), asking.has(x.dataset.id));
+  for (const x of document.querySelectorAll('#tree [data-tabs]')) { // a project is lit while any of its tabs works, in that agent's colour
+    const id = x.dataset.project; const busy = state.tabs.find((t) => work.has(t.id) && t.place === id);
+    if (busy) glowOf.set(id, glyph(busy).style.getPropertyValue('--c') || 'var(--accent)');
+    if (glowOf.has(id)) x.style.setProperty('--glow', glowOf.get(id)); // also while it goes out
+    light(x, id, !!busy, state.tabs.some((t) => asking.has(t.id) && t.place === id));
   }
 }
 async function askWork() {
   if (document.hidden || !state.tabs.length) return;
-  try { work = new Set((await api('GET', 'working')).tabs); drawWork(); } catch { /* the next one will do */ }
+  try {
+    const now = await api('GET', 'working'); work = new Set(now.tabs); asking = new Set(now.asks);
+    if (setOrder(now.recent)) drawTree(state.tabs.find((t) => t.id === active));
+    drawWork();
+  } catch { /* the next one will do */ }
 }
 if (!POP) { setInterval(askWork, 2000); document.addEventListener('visibilitychange', askWork); }
 
@@ -849,18 +1182,18 @@ const mover = (what, draw) => async (id, before) => {
   load().catch(() => {});
 };
 sortable($('tabs'), mover('tabs', () => render()), dropping);
-sortable($('tabList'), mover('tabs', () => render()));
+sortable($('tabList'), mover('tabs', () => render()), null, true); // on a phone tabs are reordered here: the tab bar's hold opens a menu
 function fitAll() {
   $('all').hidden = true; // measure the tabs without it
   $('all').hidden = !state.tabs.length || (!narrow.matches && $('tabs').scrollWidth <= $('tabs').clientWidth);
 }
 addEventListener('resize', fitAll);
-$('all').onclick = () => { $('switcher').showModal(); $('tabList').querySelector('[data-on]')?.scrollIntoView({ block: 'nearest' }); };
+$('all').onclick = () => { $('switcher').showModal(); const on = $('tabList').querySelector('[data-on]'); on?.scrollIntoView({ block: 'nearest' }); if (!touch) on?.querySelector('.open').focus(); };
 $('switcherClose').onclick = () => $('switcher').close();
 $('switcherNew').onclick = () => { $('switcher').close(); openMenu(); };
 
 function show(id) {
-  active = id; render();
+  active = id; inView = ''; render();
   const t = inWindows() && state.tabs.find((x) => x.id === id);
   if (t) { popOut(t); return; }
   const p = panes.get(id);
@@ -868,20 +1201,23 @@ function show(id) {
 }
 
 let loading = 0;
-async function load() {
+let latest;
+function load() {
   const n = ++loading;
-  const next = await api('GET', 'state');
-  if (n !== loading) return; // something newer happened meanwhile
-  const same = JSON.stringify(next) === JSON.stringify(state);
-  state = next;
-  if (!same) render();
+  return latest = (async () => {
+    const next = await api('GET', 'state');
+    if (n !== loading) return latest; // something newer happened meanwhile: done when that is in
+    const same = JSON.stringify(next) === JSON.stringify(state);
+    state = next; setOrder(next.recent);
+    if (!same) render();
+  })();
 }
 
 /** A question with two answers. Without `no` it only tells something. */
 function ask(title, text, yes, no) {
   $('askTitle').textContent = title; $('askNo').textContent = no || ''; $('askNo').hidden = !no;
   $('askText').textContent = text; $('askYes').textContent = yes;
-  $('ask').returnValue = ''; $('ask').showModal();
+  $('ask').returnValue = ''; $('ask').showModal(); $('askYes').focus();
   return new Promise((done) => { $('ask').onclose = () => done($('ask').returnValue === 'yes'); });
 }
 $('askYes').onclick = () => $('ask').close('yes');
@@ -911,6 +1247,22 @@ function choose(deviceId, projectId = '') {
   localStorage.setItem('homeDevice', deviceId); localStorage.setItem('place', projectId);
 }
 const agents = new Map(); // device id -> its agents
+// New tab by keyboard: type to find a project, left and right choose it, up and down the app, Enter opens, C continues.
+let marked = ''; // the app chosen with up and down, '' for the one used here last
+let steering = false; // an arrow was the last key: C means Continue, not a letter to search for
+const findText = () => $('find').value.trim().toLowerCase();
+let startDevice = ''; // the device before the search: its projects are chosen first
+let byHand = false; // the project was chosen with an arrow or a click, so typing on keeps it
+/** The folders to choose from: those of the chosen device, or while searching the matches on every device. */
+function places() {
+  const q = findText(); const on = (d) => [{ id: '', name: 'Home folder', device: d }, ...state.projects.filter((p) => p.device === d)];
+  if (!q) return on(homeDevice);
+  const name = (p) => p.name.toLowerCase();
+  const found = state.devices.flatMap((d) => on(d.id)).filter((p) => name(p).includes(q)); const names = [...new Set(found.map(name))];
+  // Names that start with the search first, and the same name on two devices side by side.
+  return found.sort((a, b) => name(b).startsWith(q) - name(a).startsWith(q) || names.indexOf(name(a)) - names.indexOf(name(b)));
+}
+const isChosen = (p) => p.id === placeId && p.device === homeDevice;
 
 const lastTab = (place, a) => state.tabs.findLast((t) => t.place === place && t.agent === a.id);
 
@@ -918,16 +1270,18 @@ function agentRow(place, a) {
   const about = a.group ? `${a.group} ${a.group === 'Hermes' ? 'profile' : 'agent'}` : a.id === 'hermes' ? 'Default profile'
     : a.device && a.command !== a.name ? a.command : ''; // the user's own command
   const custom = !!a.device; // added by the user
-  return el('div', { className: 'project' }, glyph(a),
+  const row = el('div', { className: 'project' }, glyph(a),
     el('button', { className: 'open', onclick: (e) => openAgent(place, a, e.currentTarget) }, a.name, ...(about ? [el('span', { textContent: about })] : [])),
     ...(lastTab(place, a) || a.resumes ? [el('button', { className: 'btn cont', textContent: 'Continue', ariaLabel: `Continue ${a.name}`, onclick: (e) => openAgent(place, a, e.currentTarget, true) })] : []),
     ...(custom ? [el('button', { className: 'edit', textContent: 'Remove', ariaLabel: `Remove ${a.name}`, onclick: () => removeAgent(a) })] : []));
+  row.dataset.id = a.id;
+  return row;
 }
 
 function chips(box, list, on, pick, mark) {
   const at = box.scrollLeft;
   reflow(box, () => box.replaceChildren(...list.map((x) => {
-    const b = el('button', { ariaPressed: String(x.id === on), onclick: () => pick(x) }, mark(x), x.name);
+    const b = el('button', { ariaPressed: String(typeof on === 'function' ? on(x) : x.id === on), onclick: () => pick(x) }, mark(x), x.name);
     if (x.id) b.dataset.id = x.id;
     return b;
   })));
@@ -936,37 +1290,108 @@ function chips(box, list, on, pick, mark) {
 
 const addChip = (text, label, onclick) => el('button', { className: 'new', textContent: text, ariaLabel: label, onclick });
 
-async function drawMenu() {
+async function drawMenu(look = true) {
   if (!state.devices.some((d) => d.id === homeDevice)) homeDevice = state.devices[0]?.id || '';
   const deviceId = homeDevice;
   const here = state.devices.find((d) => d.id === deviceId);
   const project = state.projects.find((p) => p.id === placeId && p.device === deviceId);
   if (!project) placeId = '';
-  chips($('devices'), state.devices, deviceId, (d) => { choose(d.id); redraw(); }, (d) => deviceIcon(d.id));
+  chips($('devices'), state.devices, deviceId, (d) => { $('find').value = ''; startDevice = d.id; pickPlace(d.id); }, (d) => deviceIcon(d.id));
   $('devices').append(addChip('+ Device', 'Add device', () => openDevicer(state.devices.find((d) => !d.container)?.id)));
   $('deviceNote').hidden = !here?.added;
   $('deviceNote').firstChild.textContent = here?.container ? `Container on ${here.on}` : 'Added by you';
-  chips($('places'), [{ id: '', name: 'Home folder' }, ...state.projects.filter((p) => p.device === deviceId)], placeId, (p) => { choose(deviceId, p.id); redraw(); }, (p) => icon(p.id ? 'folder' : 'home'));
+  const list = places(); const several = new Set(list.map((p) => p.device)).size > 1;
+  chips($('places'), list, isChosen, (p) => { byHand = true; pickPlace(p.device, p.id); }, (p) => icon(p.id ? 'folder' : 'home'));
+  if (several) list.forEach((p, i) => $('places').children[i].append(el('span', { className: 'on', textContent: deviceName(p.device) })));
+  if (!list.length) $('places').append(el('p', { className: 'none', textContent: 'No project with that name' }));
   $('places').append(addChip('+ Project', 'New project', () => edit(null)));
-  $('placeNote').hidden = !project;
+  $('placeNote').hidden = !project || !list.length;
   $('placeNote').firstChild.textContent = project?.path || '';
   const place = placeId || `home:${deviceId}`;
-  const current = () => place === (placeId || `home:${homeDevice}`);
-  if (!deviceId) return $('projects').replaceChildren();
-  const list = () => {
+  const current = () => place === (placeId || `home:${homeDevice}`) && places().length > 0;
+  if (!deviceId || !list.length) { $('keyC').hidden = true; return $('projects').replaceChildren(); }
+  const rows = () => {
     $('projects').replaceChildren(...agents.get(deviceId).map((a) => agentRow(place, a)), el('button', { className: 'newrow', onclick: newCommand }, el('span', { className: 'plus', textContent: '+' }), 'New command'));
+    const all = [...$('projects').querySelectorAll('.project')]; const last = project?.last || state.tabs.findLast((t) => t.place === place)?.agent;
+    const at = (id) => agents.get(deviceId).findIndex((a) => a.id === id);
+    markRow(all[Math.max(0, at(marked) < 0 ? at(last) : at(marked))]); // what Enter opens: the agent used here last
   };
-  if (agents.has(deviceId)) list(); else $('projects').replaceChildren(el('p', { textContent: `Looking for agents on ${deviceName(deviceId)}…` }));
+  if (agents.has(deviceId)) rows(); else $('projects').replaceChildren(el('p', { textContent: `Looking for agents on ${deviceName(deviceId)}…` }));
+  if (!look && agents.has(deviceId)) return; // only another project: the device has the same agents
   const before = JSON.stringify(agents.get(deviceId));
   try { agents.set(deviceId, await api('GET', `agents/${deviceId}`)); }
   catch (e) { if (current()) $('projects').replaceChildren(el('p', { textContent: e.message })); return; }
-  if (current() && before !== JSON.stringify(agents.get(deviceId))) list();
+  if (current() && before !== JSON.stringify(agents.get(deviceId))) rows();
 }
-const redraw = () => { $('menuErr').textContent = ''; drawMenu(); };
-for (const box of [$('devices'), $('places')]) box.addEventListener('wheel', (e) => { // a mouse wheel scrolls the row too, until its end
-  const was = box.scrollLeft;
-  if (!e.deltaX && !e.ctrlKey) { box.scrollLeft += e.deltaY; if (box.scrollLeft !== was) e.preventDefault(); }
-}, { passive: false });
+const redraw = (look) => { $('menuErr').textContent = ''; drawMenu(look); };
+function markRow(row) {
+  $('projects').querySelector('[data-main]')?.removeAttribute('data-main');
+  row?.setAttribute('data-main', '');
+  hintC();
+  showMain();
+}
+const hintC = () => { $('keyC').hidden = !steering || !$('projects').querySelector('[data-main] .cont'); };
+const typeHere = () => { if (!touch) $('find').focus({ preventScroll: true }); };
+function pickPlace(deviceId, projectId = '') {
+  const look = deviceId !== homeDevice;
+  choose(deviceId, projectId); marked = ''; redraw(look); showChosen(); typeHere();
+}
+$('find').oninput = () => {
+  steering = false;
+  const list = places(); const q = findText();
+  if (!q) byHand = false;
+  if (!list.length) return redraw(false);
+  // Names that start with the search go first, and among them those on the device you started from.
+  const starts = list.filter((p) => p.name.toLowerCase().startsWith(q)); const from = starts.length ? starts : list;
+  const best = (!q || byHand) && list.find(isChosen) || from.find((p) => p.device === startDevice) || from[0];
+  pickPlace(best.device, best.id);
+};
+$('menu').addEventListener('keydown', (e) => {
+  if (touch || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  const typing = e.target === $('find'); const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+  if (step) {
+    e.preventDefault(); steering = true; $('menuErr').textContent = '';
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const list = places(); const next = list[list.findIndex(isChosen) + step];
+      if (next) { byHand = true; pickPlace(next.device, next.id); }
+    } else {
+      const rows = [...$('projects').querySelectorAll('.project')]; const next = rows[rows.findIndex((r) => r.hasAttribute('data-main')) + step];
+      if (next) { marked = next.dataset.id; markRow(next); }
+    }
+    hintC(); return typeHere();
+  }
+  const row = $('projects').querySelector('[data-main]');
+  if (e.key === 'Enter' && typing) { e.preventDefault(); if (!e.repeat) row?.querySelector('.open').click(); return; }
+  if (e.key.toLowerCase() === 'c' && steering) {
+    e.preventDefault(); if (e.repeat) return;
+    const go = row?.querySelector('.cont');
+    if (go) go.click(); else if (row) $('menuErr').textContent = 'Nothing to continue here. Press Enter for a new session.';
+    return;
+  }
+  if (e.key.length === 1 && e.key !== ' ' && !typing) typeHere(); // the letter then goes into the search
+});
+/** A mouse wheel scrolls a row sideways, without Shift, and glides to where it is going. */
+function wheelRow(box) {
+  let to = 0; let at = 0; let last = 0; let frame = 0;
+  const step = (now) => {
+    // Something else moved it, such as another tab that was chosen: leave it there.
+    if (Math.abs(box.scrollLeft - at) > 2) { frame = 0; return; }
+    at += (to - at) * (1 - Math.exp(-Math.max(0, Math.min(now - last, 50)) / 70)); last = Math.max(last, now); // a frame's time can be from just before the wheel
+    if (Math.abs(to - at) < 0.5) at = to;
+    box.scrollLeft = at; frame = at === to ? 0 : requestAnimationFrame(step);
+  };
+  box.addEventListener('wheel', (e) => {
+    if (e.deltaX || e.ctrlKey) { cancelAnimationFrame(frame); frame = 0; return; }
+    const from = frame ? to : box.scrollLeft;
+    const next = Math.max(0, Math.min(box.scrollWidth - box.clientWidth, from + e.deltaY * (e.deltaMode === 1 ? 32 : 1))); // Firefox may count in lines
+    if (next === from && !frame) return; // at its end: the window scrolls
+    e.preventDefault(); to = next;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { box.scrollLeft = to; return; }
+    if (!frame) { at = box.scrollLeft; last = performance.now(); frame = requestAnimationFrame(step); }
+  }, { passive: false });
+}
+[$('tabs'), $('devices'), $('places')].forEach(wheelRow);
+const showMain = () => { if (!touch) $('projects').querySelector('[data-main]')?.scrollIntoView({ block: 'nearest' }); };
 /** The chosen one in view, and not under the + at the end. */
 function showChosen() {
   for (const box of [$('devices'), $('places')]) {
@@ -976,14 +1401,26 @@ function showChosen() {
   }
 }
 sortable($('places'), mover('projects', () => { render(); drawMenu(); }));
-function openMenu() { redraw(); if (!$('menu').open) $('menu').showModal(); showChosen(); }
+function openMenu() {
+  if (!$('menu').open) { $('find').value = ''; marked = ''; steering = byHand = false; }
+  redraw(); startDevice = homeDevice;
+  // A search can go to any device: have its agents ready.
+  if (!touch) for (const d of state.devices) if (d.id !== homeDevice && !agents.has(d.id)) api('GET', `agents/${d.id}`).then((list) => { if (!agents.has(d.id)) agents.set(d.id, list); }, () => {});
+  if (!$('menu').open) $('menu').showModal(); showChosen(); showMain(); typeHere();
+}
 
+/** Go to a tab that is already open, and say so: you may be on it already. */
+function goTo(t) {
+  const here = t.id === active; show(t.id);
+  if (popped.has(t.id) && !POP) openWindow(t); // it has its own window: bring that to the front
+  else if (here) panes.get(t.id)?.hint('You are already in this tab', 2500);
+}
 /** A new session, or with `resume` the last one: its open tab, else the agent's last conversation in that folder. */
 async function openTab(place, a, resume = false) {
   if (resume) {
     await load(); // it may have been closed on another device
     const last = lastTab(place, a);
-    if (last) return show(last.id);
+    if (last) return goTo(last);
   }
   const size = panes.get(active)?.term || { cols: 120, rows: 32 };
   const t = await api('POST', 'tabs', { place, agent: a.id, cols: size.cols, rows: size.rows, continue: resume });
@@ -1051,7 +1488,7 @@ $('devicer').querySelector('form').onsubmit = async (e) => {
   e.submitter.disabled = false;
 };
 async function removeDevice(d) {
-  if (!await ask(`Remove ${d.name} from Termy?`, 'Nothing on it is changed.', 'Remove', 'Cancel')) return;
+  if (!await ask(`Remove ${d.name} from Paddock?`, 'Nothing on it is changed.', 'Remove', 'Cancel')) return;
   try { await api('DELETE', `devices/${d.id}`); await load(); redraw(); } catch (e) { $('menuErr').textContent = e.message; }
 }
 
@@ -1324,6 +1761,9 @@ showMore(localStorage.getItem('moreKeys') === '1');
 if (touch && window.visualViewport) visualViewport.addEventListener('resize', () => { $('app').style.height = `${visualViewport.height}px`; scrollTo(0, 0); });
 
 // Tabs opened or closed on another device show up here too.
+/** Loaded, or failed to: the animation over the empty page goes. */
+$('emptyNew').onclick = () => openMenu();
+const booted = () => { if (!state.tabs.length) render(); const b = $('boot'); if (b) fadeAway(b, () => b.remove()); };
 const refresh = () => { if (!document.hidden) load().catch(() => {}); };
 setInterval(refresh, 2000);
 addEventListener('focus', () => panes.get(active)?.front());
@@ -1332,4 +1772,4 @@ document.addEventListener('visibilitychange', () => { refresh(); panes.get(activ
 const wake = () => { if (!document.hidden) for (const p of panes.values()) p.wake(); };
 document.addEventListener('visibilitychange', wake); addEventListener('online', wake); addEventListener('pageshow', wake);
 // Give popped-out windows a moment to say they are there, so the main page doesn't take their terminals.
-new Promise((r) => setTimeout(r, POP ? 0 : 120)).then(load).then(() => { if (!state.tabs.length && !POP) openMenu(); }, (e) => { $('menuErr').textContent = e.message; $('menu').showModal(); });
+new Promise((r) => setTimeout(r, POP ? 0 : 120)).then(load).finally(booted).then(() => { if (!state.tabs.length && !POP) openMenu(); }, (e) => { $('menuErr').textContent = e.message; $('menu').showModal(); });

@@ -7,7 +7,10 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const dev = require('./devices');
 
-const DATA = process.env.TERMY_DATA || path.join(os.homedir(), '.config/termy');
+const MCP_KEY = process.env.PADDOCK_MCP_KEY || '';
+delete process.env.PADDOCK_MCP_KEY; // terminals on this machine inherit our environment
+
+const DATA = process.env.PADDOCK_DATA || path.join(os.homedir(), '.config/paddock');
 fs.mkdirSync(DATA, { recursive: true, mode: 0o700 });
 const config = JSON.parse(fs.readFileSync(path.join(DATA, 'config.json'), 'utf8'));
 if (config.knock && !(/^https?:\/\/./.test(config.knock.url) && config.knock.key)) throw new Error('"knock" in config.json needs a url and a key');
@@ -15,7 +18,7 @@ const { SignInError, ...signIn } = require('./auth');
 const auth = signIn.auth(DATA, config.knock);
 
 const newId = () => crypto.randomBytes(5).toString('hex');
-/** Agents Termy looks for, by command name. Names that are also common other programs (amp, pi) are left out. */
+/** Agents Paddock looks for, by command name. Names that are also common other programs (amp, pi) are left out. */
 const KNOWN = { codex: 'Codex', claude: 'Claude', opencode: 'opencode', gemini: 'Gemini', agy: 'Antigravity', qwen: 'Qwen', deepseek: 'DeepSeek', codewhale: 'CodeWhale',
   kimi: 'Kimi', hermes: 'Hermes', openclaw: 'OpenClaw', copilot: 'Copilot', 'cursor-agent': 'Cursor', aider: 'Aider', crush: 'Crush', droid: 'Droid',
   auggie: 'Auggie', cline: 'Cline', kilo: 'Kilo', 'kiro-cli': 'Kiro', goose: 'Goose', vibe: 'Vibe', grok: 'Grok', openhands: 'OpenHands', iflow: 'iFlow',
@@ -44,6 +47,9 @@ if (!state.agents) { // before 2026-12-21 a project carried its own command
   for (const p of state.projects) { p.last = agentFor(p); delete p.command; }
   save();
 }
+state.closed ||= []; // the last tabs the user closed
+state.homes ||= {}; // when something last happened in a device's home folder, which is no project
+state.mail ||= []; // messages between agents that aren't delivered yet
 state.devices ||= []; // added in the page: containers and other computers
 const inBoxes = state.agents.filter((x) => x.container); // before container devices, these were listed on the device around them
 if (inBoxes.length) fs.copyFileSync(STATE, STATE + '.before-containers');
@@ -171,7 +177,7 @@ async function addDevice(b) {
   d.ssh = m[1]; d.icon = 'desktop';
   if (m[2]) d.port = Number(m[2]);
   const r = await dev.run(d, 'command -v tmux >/dev/null 2>&1 || exit 42', DATA);
-  if (r.offline) throw new Fail(502, `Can't sign in to ${d.ssh}. It must be on and accept Termy's SSH key. ${r.err.split('\n').pop()}`);
+  if (r.offline) throw new Fail(502, `Can't sign in to ${d.ssh}. It must be on and accept Paddock's SSH key. ${r.err.split('\n').pop()}`);
   if (r.code) throw explain(r, d);
   return d;
 }
@@ -192,14 +198,26 @@ function placeOf(id) {
 }
 
 /** The line to type for a tab in a container. */
-async function containerCommand(d, tab, command) {
+async function containerCommand(d, tab, command, prompt) {
   const agent = command.split(/\s+/)[0].split('/').pop();
   const c = await dev.containerSetup(d, { container: d.container, agent, dir: tab.path }, DATA);
   if (c.code !== 0) throw explain(c, d, tab.path);
   tab.user = c.user;
+  if (prompt) command = await withPrompt(d, tab, command, prompt);
   const run = !command ? `sh -c ${dev.q('exec $(command -v bash || echo sh)')}` : /^[\w@%+=:,.\/ -]+$/.test(command) ? command : `sh -c ${dev.q(command)}`;
-  return ['docker exec -it', '-u', c.user, '-e', dev.q(`HOME=${c.home}`), '-e TERM=xterm-256color -e LANG=C.UTF-8 -e', `TERMY=t-${tab.id}`,
+  return ['docker exec -it', '-u', c.user, '-e', dev.q(`HOME=${c.home}`), '-e TERM=xterm-256color -e LANG=C.UTF-8 -e', `PADDOCK=t-${tab.id}`,
     '-w', dev.q(c.dir), d.container, run].join(' ');
+}
+
+/** How an agent takes its first prompt and then stays open. Others get it typed. */
+const FIRST = { claude: ' -- ', codex: ' -- ', opencode: ' --prompt=', gemini: ' --prompt-interactive=', agy: ' --prompt-interactive=' };
+const firstPrompt = (command) => FIRST[/^(?:\S*\/)?([\w-]+)(?:\s+-[\w@%+=:,.\/~-]+)*$/.exec(command)?.[1]];
+/** The prompt goes through a file: it can be long, and have any character in it. */
+async function withPrompt(d, tab, command, prompt) {
+  const r = await dev.putFile(d, { name: `${tab.id}-prompt.txt`, data: Buffer.from(prompt), user: tab.user }, DATA);
+  if (r.offline) throw explain(r, d);
+  if (r.code !== 0 || !r.path) throw new Fail(502, `Couldn't save the prompt on ${d.name}.`);
+  return `${command}${firstPrompt(command)}"$(cat ${dev.q(r.path)})"`;
 }
 
 function tabName(base) {
@@ -209,47 +227,115 @@ function tabName(base) {
   return name;
 }
 
-async function start(tab, size) {
+async function start(tab, size, prompt, resume) {
   const d = device(tab.device);
   if (!d) throw new Fail(400, 'That device is no longer configured.');
-  let command = (size.continue === true && resumeCommand(tab.command)) || tab.command;
-  if (/^openclaw tui --session agent:[\w.-]+:new$/.test(command)) command = command.replace(/new$/, `termy-${tab.id}`);
-  if (d.container) command = await containerCommand(d, tab, command);
+  let command = resume || (size.continue === true && resumeCommand(tab.command)) || tab.command;
+  if (/^openclaw tui --session agent:[\w.-]+:new$/.test(command)) command = command.replace(/new$/, `paddock-${tab.id}`);
+  if (d.container) command = await containerCommand(d, tab, command, prompt);
+  else if (prompt) command = await withPrompt(d, tab, command, prompt);
   const r = await dev.create(d, `t-${tab.id}`, {
     dir: d.container ? '~' : tab.path, command, cols: clamp(size.cols, 24, 400, 120), rows: clamp(size.rows, 8, 150, 32),
   }, DATA);
   if (r.code !== 0) throw explain(r, d, tab.path);
 }
 
+/** Open a tab: { tab, prompted }. Only /mcp gives a folder, a name and a prompt; `prompted` says if the agent got that along. */
+async function openTab(place, agent, size, { folder, name, prompt, mcp } = {}) {
+  const bad = folder && (folder.length > 500 ? 'That folder is too long.' : badPath(folder));
+  if (bad) throw new Fail(400, bad);
+  const base = name || place.name || agent.name;
+  const tab = { id: newId(), place: place.id, agent: agent.id, name: base, device: place.device, path: folder || place.path, command: agent.command, ...(mcp && { mcp }) };
+  const prompted = !!prompt && !!firstPrompt(agent.command);
+  await start(tab, size, prompted && prompt);
+  tab.name = tabName(base);
+  state.tabs.push(tab);
+  if (place.name && !mcp) place.last = agent.id;
+  active(tab, !mcp);
+  save();
+  return { tab, prompted };
+}
+async function closeTab(tab) {
+  const d = device(tab.device);
+  if (!tab.mcp) { // can be opened again
+    const talk = d && !d.container && /^(?:\S*\/)?claude(?:\s|$)/.test(tab.command) ? await dev.conversation(d, `t-${tab.id}`, DATA) : '';
+    if (state.tabs.includes(tab)) state.closed = [...state.closed, { tab, talk, at: state.tabs.indexOf(tab) }].slice(-10);
+  }
+  if (d?.container) dev.killInContainer(d, { container: d.container, user: tab.user }, `t-${tab.id}`, DATA); // takes a few seconds; no need to wait
+  if (d) await dev.kill(d, `t-${tab.id}`, DATA);
+  state.tabs = state.tabs.filter((t) => t !== tab); state.mail = state.mail.filter((m) => m.to !== tab.id); save();
+  for (const live of clients.get(tab.id) || []) live.close(4004, 'closed');
+}
+
+/** Open the tab that was closed last again, where it was: a new session, in which the agent goes on with its conversation. */
+async function reopenTab(size) {
+  const last = state.closed.pop();
+  if (!last) throw new Fail(404, 'There is no closed tab to reopen.');
+  save(); // at once, so that two requests don't open the same one
+  const { id: was, user, ...old } = last.tab; const { command } = old;
+  const tab = { ...old, id: newId() };
+  let resume = resumeCommand(command) || command;
+  if (/^openclaw tui --session agent:[\w.-]+:new$/.test(command)) { tab.talk = old.talk || was; resume = command.replace(/new$/, `paddock-${tab.talk}`); } // named after the tab it began in
+  else if (last.talk && last.talk !== 'new') resume = command.replace(/^(\S+)/, `$1 --resume ${last.talk}`);
+  // "The last conversation" in that folder may be the one another tab is in.
+  else if (last.talk === 'new' || state.tabs.some((t) => t.device === tab.device && t.path === tab.path && t.command === command)) resume = command;
+  try { await start(tab, { cols: size.cols, rows: size.rows }, undefined, resume); } catch (e) {
+    if (e.extra?.offline) { state.closed.push(last); save(); } // later, perhaps; a folder or device that is gone won't come back
+    throw e;
+  }
+  if (state.tabs.some((t) => t.name === tab.name)) tab.name = tabName(tab.name.replace(/ \d+$/, ''));
+  state.tabs.splice(last.at, 0, tab); save();
+  return tab;
+}
+
 const find = (list, id) => list.find((x) => x.id === id) || (() => { throw new Fail(404, 'That is already gone.'); })();
 
 const agentOrNull = (p) => { try { return agentOn(p.device, p.last); } catch { return null; } };
+const agentName = (t) => agentOrNull({ device: t.device, last: t.agent })?.name || t.command.split(/\s+/)[0] || 'Shell';
 const mark = (x) => ({ ...x, resumes: !!resumeCommand(x.command) });
 
-// ---------- which terminals are working: those whose text keeps changing. Looked up only while a page asks, so an unwatched Termy does nothing.
+// ---------- which terminals are working: those whose text keeps changing. Looked up only while a page asks, so an unwatched Paddock does nothing.
 const touched = new Map(); // tab id -> when the user last typed, resized or opened it: what it prints then is an answer to that
 const changing = new Map(); // tab id -> up to 3: one more for each look that found new text, one less for each that didn't. Working from 2
 const text = new Map(); // tab id -> checksum of its text at the last look
+const asking = new Set(); // ids of the tabs whose program asks the user something
 const looked = new Map(); // device id -> { at, wait }
 async function look(d) {
   const last = looked.get(d.id);
   if (last && Date.now() - last.at < last.wait) return;
   if (last && Date.now() - last.at > 15000) for (const t of state.tabs) if (t.device === d.id) { changing.delete(t.id); text.delete(t.id); } // nobody watched for a while
   const me = { at: Date.now(), wait: 20000 }; looked.set(d.id, me); // no second look while this one runs
-  const now = await dev.screens(d, DATA);
+  const gap = last ? (Date.now() - last.at) / 1000 : Infinity; // a question stays still, so after a while without looking all screens are read
+  const now = await dev.screens(d, DATA, gap > 15 ? 1e9 : Math.ceil(gap) + 3);
   me.at = Date.now(); me.wait = now ? 1600 : 60000; // a device that is off is left alone for a minute
   for (const t of state.tabs) {
     if (t.device !== d.id) continue;
-    const sum = now?.get(`t-${t.id}`); const was = text.get(t.id); const n = changing.get(t.id) || 0;
-    if (sum) text.set(t.id, sum);
+    const seen = now?.get(`t-${t.id}`); const sum = seen?.sum; const was = text.get(t.id); const n = changing.get(t.id) || 0;
+    if (sum) { text.set(t.id, sum); asking[seen.asks ? 'add' : 'delete'](t.id); }
     const on = sum && was && sum !== was && (n >= 2 || Date.now() - (touched.get(t.id) || 0) > 2500); // typing doesn't start it, and doesn't stop it
     changing.set(t.id, on ? Math.min(3, n + 1) : Math.max(0, n - 1));
+    if (on && n >= 1) active(t);
   }
+}
+/** Something happened in a tab: the user sent something or opened it, or its agent is working. Its project, or home folder, keeps when (`used`) and since when without a pause (`since`). */
+const PAUSE = 60_000;
+let saving = null;
+function active(tab, byUser) {
+  const p = tab && (state.projects.find((x) => x.id === tab.place) || /^home:/.test(tab.place) && (state.homes[tab.place] ||= { id: tab.place })); if (!p) return;
+  const now = Date.now();
+  if (byUser || now - (p.used || 0) > PAUSE) p.since = now;
+  p.used = now;
+  saving ||= setTimeout(() => { saving = null; save(); }, 5000).unref();
+}
+/** Projects by latest activity. Those active right now go by when that began, or two agents at work would keep changing places. */
+function recent() {
+  const now = Date.now(); const on = (p) => now - p.used < PAUSE;
+  return [...state.projects, ...Object.values(state.homes)].filter((p) => p.used).sort((a, b) => on(b) - on(a) || (on(a) ? b.since - a.since : b.used - a.used)).map((p) => p.id);
 }
 /** The last known answer, at once; a slow device must not hold it up. */
 function working() {
   for (const id of new Set(state.tabs.map((t) => t.device))) { const d = device(id); if (d) look(d).catch(() => {}); }
-  return { tabs: state.tabs.filter((t) => changing.get(t.id) >= 2).map((t) => t.id) };
+  return { tabs: state.tabs.filter((t) => changing.get(t.id) >= 2 && !asking.has(t.id)).map((t) => t.id), asks: state.tabs.filter((t) => asking.has(t.id)).map((t) => t.id), recent: recent() };
 }
 
 async function api(method, parts, query, body) {
@@ -264,10 +350,10 @@ async function api(method, parts, query, body) {
     return {};
   }
   if (method === 'GET' && what === 'state') {
-    return { projects: state.projects.map((p) => {
+    return { recent: recent(), projects: state.projects.map(({ used, since, ...p }) => {
       const last = p.last && agentOrNull(p);
       return { ...p, resumes: !!last && !!resumeCommand(last.command) };
-    }), tabs: state.tabs.map((t) => ({ ...mark(t), agentName: agentOrNull({ device: t.device, last: t.agent })?.name || t.command.split(/\s+/)[0] || 'Shell' })), devices: allDevices().map((d) => {
+    }), tabs: state.tabs.map((t) => ({ ...mark(t), agentName: agentName(t) })), devices: allDevices().map((d) => {
       const added = state.devices.find((x) => x.id === d.id);
       return { id: d.id, name: d.name, icon: d.icon || (d.local ? 'server' : 'desktop'), added: !!added, container: !!d.container, on: added?.on && device(added.on)?.name };
     }) };
@@ -304,16 +390,9 @@ async function api(method, parts, query, body) {
   if (what === 'tabs') {
     if (method === 'POST' && !id) {
       const place = placeOf(String(body.place));
-      const agent = agentOn(place.device, String(body.agent));
-      const base = place.name || agent.name;
-      const tab = { id: newId(), place: place.id, agent: agent.id, name: base, device: place.device, path: place.path, command: agent.command };
-      await start(tab, body);
-      tab.name = tabName(base);
-      state.tabs.push(tab);
-      if (place.name) place.last = agent.id;
-      save();
-      return tab;
+      return (await openTab(place, agentOn(place.device, String(body.agent)), body)).tab;
     }
+    if (method === 'POST' && id === 'reopen') return reopenTab(body);
     const tab = find(state.tabs, id);
     const d = device(tab.device);
     if (method === 'POST' && action === 'restart') {
@@ -327,10 +406,7 @@ async function api(method, parts, query, body) {
         if (f.offline) throw new Fail(409, `${d.name} can't be reached, so anything running in this tab stays running there. Remove the tab anyway?`);
         if (f.name) throw new Fail(409, `${d.container ? tab.command.split(/\s+/)[0] || 'A shell' : f.name} is still running in ${tab.name}. Closing the tab stops it.`);
       }
-      if (d?.container) dev.killInContainer(d, { container: d.container, user: tab.user }, `t-${id}`, DATA); // takes a few seconds; no need to wait
-      if (d) await dev.kill(d, `t-${id}`, DATA);
-      state.tabs = state.tabs.filter((t) => t.id !== id); save();
-      for (const live of clients.get(id) || []) live.close(4004, 'closed');
+      await closeTab(tab);
       return {};
     }
   }
@@ -350,6 +426,7 @@ const FILES = {
   '/icon-192.png': [path.join(__dirname, 'ui/icon-192.png'), 'image/png'],
   '/icon-512.png': [path.join(__dirname, 'ui/icon-512.png'), 'image/png'],
   '/icon-full.png': [path.join(__dirname, 'ui/icon-full.png'), 'image/png'],
+  '/logo.svg': [path.join(__dirname, 'ui/logo.svg'), 'image/svg+xml'],
   '/xterm.js': [nm('@xterm/xterm/lib/xterm.js'), 'text/javascript; charset=utf-8'],
   '/xterm.css': [nm('@xterm/xterm/css/xterm.css'), 'text/css; charset=utf-8'],
   '/fit.js': [nm('@xterm/addon-fit/lib/addon-fit.js'), 'text/javascript; charset=utf-8'],
@@ -404,7 +481,7 @@ async function showFile(id, names) {
   const name = names[0].split('/').pop() || names[0];
   if (r.offline) throw explain(r, d);
   if (r.code === 50) throw new Fail(400, `${name} is a folder.`);
-  if (r.code === 51) throw new Fail(403, `${name} can't be read by the user Termy signs in as.`);
+  if (r.code === 51) throw new Fail(403, `${name} can't be read by the user Paddock signs in as.`);
   if (r.code !== 0 || !r.path) throw new Fail(404, `${name} isn't on ${d.name}.`);
   if (r.size > MAX_FILE) throw new Fail(413, `${name} is larger than 32 MB.`);
   const type = TYPES[/\.(\w+)$/.exec(r.path)?.[1].toLowerCase()] || (r.data.subarray(0, 8000).includes(0) ? 'application/octet-stream' : 'text/plain; charset=utf-8');
@@ -420,6 +497,8 @@ function readBody(req) {
   });
 }
 
+const mcp = require('./mcp')(MCP_KEY, { get state() { return state; }, save, touched, agentName, devices: allDevices, device, agentsOn, placeOf, openTab, closeTab, file: showFile, body: readFile, dev, DATA, Fail });
+
 async function answer(req, res) {
   const send = (code, data, type = 'application/json', more = {}) => {
     res.writeHead(code, { ...HEADERS, 'Content-Type': type, ...more });
@@ -427,9 +506,10 @@ async function answer(req, res) {
   };
   try {
     if (!auth.reachable(req)) return send(403, { error: 'Home network or VPN only.' });
-    const url = new URL(req.url, 'http://termy');
+    const url = new URL(req.url, 'http://paddock');
     if (url.pathname === '/health') return send(200, { ok: true });
-    if (url.pathname === '/api/signin' && req.method === 'GET') return send(200, auth.ways());
+    if (url.pathname === '/mcp') return await mcp(req, res, send); // has a key of its own, good for nothing else
+    if (url.pathname === '/api/signin' && req.method === 'GET') return send(200, { ...auth.ways(), frame: await auth.frame() });
     if (url.pathname.startsWith('/api/signin/') && req.method === 'POST') {
       if (!auth.sameOrigin(req)) return send(403, { error: 'Cross-site request refused.' });
       const body = await readBody(req);
@@ -441,7 +521,12 @@ async function answer(req, res) {
     }
     const known = await auth.signedIn(req);
     if (known !== true) {
-      if (url.pathname === '/') return send(401, fs.readFileSync(path.join(__dirname, 'ui/signin.html')), 'text/html; charset=utf-8');
+      if (url.pathname === '/') {
+        const knock = (await auth.frame())?.url; // its login may open over this page, and only over this one
+        const csp = HEADERS['Content-Security-Policy'] + (knock ? `; script-src 'self' ${knock}; frame-src ${knock}` : '');
+        return send(401, fs.readFileSync(path.join(__dirname, 'ui/signin.html')), 'text/html; charset=utf-8', { 'Content-Security-Policy': csp });
+      }
+      if (url.pathname === '/logo.svg') return send(200, fs.readFileSync(FILES['/logo.svg'][0]), FILES['/logo.svg'][1]); // the sign-in page's icon
       if (url.pathname === '/themes.js') return send(200, fs.readFileSync(FILES['/themes.js'][0]), FILES['/themes.js'][1]);
       if (url.pathname === '/signin.js') return send(200, fs.readFileSync(path.join(__dirname, 'ui/signin.js')), 'text/javascript');
       return known === null ? send(503, { error: "Knock can't be reached to check your sign-in." }) : send(401, { error: 'Sign in first.' });
@@ -467,7 +552,7 @@ async function answer(req, res) {
 const server = http.createServer(answer);
 
 // ---------- terminals
-// Close codes: 4002 device unreachable (retry), 4004 session ended or closed, 4401 reload the page: signed out, or Termy was updated.
+// Close codes: 4002 device unreachable (retry), 4004 session ended or closed, 4401 reload the page: signed out, or Paddock was updated.
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
 const clients = new Map(); // tab id -> Set of the browsers showing it. All of them are live; tmux fits the session to the one used last.
 const front = new Map(); // tab id -> that one
@@ -484,7 +569,7 @@ const onUpgrade = (req, socket, head) => upgrade(req, socket, head).catch((e) =>
 server.on('upgrade', onUpgrade);
 
 async function terminal(ws, req, id) {
-  const qs = new URL(req.url, 'http://termy').searchParams;
+  const qs = new URL(req.url, 'http://paddock').searchParams;
   if (qs.get('v') !== VERSION) return ws.close(4401, 'old page'); // the page reloads itself; the session is untouched
   let size = { cols: clamp(qs.get('cols'), 24, 400, 120), rows: clamp(qs.get('rows'), 8, 150, 32) };
   let term = null;
@@ -505,6 +590,7 @@ async function terminal(ws, req, id) {
   ws.on('message', (data) => {
     touched.set(id, Date.now());
     const msg = data.toString();
+    if (msg.includes('\r') && !msg.startsWith('\0\0')) active(state.tabs.find((t) => t.id === id), true);
     if (msg.startsWith('\0\0')) {
       try {
         const f = JSON.parse(msg.slice(2));
@@ -526,7 +612,7 @@ async function terminal(ws, req, id) {
     const all = clients.get(id);
     if (all?.delete(ws) && !all.size) clients.delete(id);
     if (front.get(id) === ws) front.delete(id);
-    if (!state.tabs.some((t) => t.id === id)) { touched.delete(id); changing.delete(id); text.delete(id); }
+    if (!state.tabs.some((t) => t.id === id)) { touched.delete(id); changing.delete(id); text.delete(id); asking.delete(id); }
     if (term) { const t = term; term = null; try { t.kill('SIGHUP'); } catch { /* gone */ } } // only the viewer; the session stays
   });
 
@@ -594,19 +680,19 @@ setInterval(() => {
   }
 }, 20000).unref();
 
-const port = Number(process.env.TERMY_PORT || config.port || 8310);
-const host = process.env.TERMY_HOST || '0.0.0.0';
-server.listen(port, host, () => console.log(`Termy on ${host}:${port}`));
+const port = Number(process.env.PADDOCK_PORT || config.port || 8310);
+const host = process.env.PADDOCK_HOST || '0.0.0.0';
+server.listen(port, host, () => console.log(`Paddock on ${host}:${port}`));
 
 // The same page over https, which browsers want before they install it as an app. Same checks as above. See extras/https.
-const tls = { port: Number(process.env.TERMY_HTTPS_PORT || config.httpsPort || 0), cert: path.join(DATA, 'tls/cert.pem'), key: path.join(DATA, 'tls/key.pem') };
+const tls = { port: Number(process.env.PADDOCK_HTTPS_PORT || config.httpsPort || 0), cert: path.join(DATA, 'tls/cert.pem'), key: path.join(DATA, 'tls/key.pem') };
 if (tls.port) {
   const read = () => ({ cert: fs.readFileSync(tls.cert), key: fs.readFileSync(tls.key) });
   try {
     const secure = https.createServer(read(), answer);
     secure.on('upgrade', onUpgrade);
     secure.on('error', (e) => console.error(`https: ${e.message}`)); // plain http keeps working
-    secure.listen(tls.port, host, () => console.log(`Termy on https ${host}:${tls.port}`));
+    secure.listen(tls.port, host, () => console.log(`Paddock on https ${host}:${tls.port}`));
     fs.watchFile(tls.cert, { interval: 60000 }, () => { // renewed
       try { secure.setSecureContext(read()); console.log('https: new certificate'); } catch (e) { console.error(`https: ${e.message}`); }
     });

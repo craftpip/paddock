@@ -1,10 +1,10 @@
 #!/bin/sh
-# Copy a certificate from an Nginx Proxy Manager container for Termy's own https address. Termy notices a new one by itself.
+# Copy a certificate from an Nginx Proxy Manager container for Paddock's own https address. Paddock notices a new one by itself.
 #   fetch-cert.sh <container> <name on the certificate, such as *.example.com>
 set -eu
 umask 077
 BOX=$1; NAME=$2
-OUT="$HOME/.config/termy/tls"
+OUT="$HOME/.config/paddock/tls"
 mkdir -p "$OUT"
 # Of the certificates with that name, the one that is valid the longest.
 DIR=$(docker exec "$BOX" sh -c '

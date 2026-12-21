@@ -1,11 +1,11 @@
 const $ = (id) => document.getElementById(id);
 const START = 'Your terminals keep running while you are away.';
-let ways = {}; let request = ''; let busy = false; let ends = 0; let sentAt = 0; let bot = '';
+let ways = {}; let request = ''; let busy = false; let ends = 0; let sentAt = 0; let bot = ''; let framed = false;
 $('host').textContent = location.hostname;
 
 async function post(call, body = {}) {
   let r;
-  try { r = await fetch(`/api/signin/${call}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error("Termy can't be reached."); }
+  try { r = await fetch(`/api/signin/${call}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); } catch { throw new Error("Paddock can't be reached."); }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || 'Something went wrong.');
   return data;
@@ -21,13 +21,13 @@ async function attempt(work) {
 /** 'start', 'code' (one was sent) or 'spare' */
 function step(name) {
   const start = name === 'start';
-  $('title').textContent = name === 'code' ? 'Type your code' : 'Sign in to Termy';
+  $('title').textContent = name === 'code' ? 'Type your code' : 'Sign in to Paddock';
   $('lead').textContent = start ? START : name === 'spare' ? 'Eight digits, made on the machine Knock runs on.' : '';
   $('passwordForm').hidden = !start || !ways.password;
   $('send').hidden = !start || !ways.knock || ways.password;
   $('useCode').hidden = !start || !(ways.knock && ways.password);
   $('codeForm').hidden = $('again').hidden = name !== 'code';
-  $('spareForm').hidden = name !== 'spare'; $('useSpare').hidden = !start || !ways.knock; $('back').hidden = start;
+  $('spareForm').hidden = name !== 'spare'; $('useSpare').hidden = !start || !ways.knock || framed; $('back').hidden = start;
   $('bar').hidden = !start; // the cursor is now where the code goes
   ends = name === 'code' ? ends : 0; $('error').textContent = '';
   if (name === 'code') { $('code').value = ''; drawCode(); tick(); }
@@ -55,7 +55,7 @@ const send = (button) => attempt(async () => {
     step('code');
   } finally { button.disabled = false; if (button !== $('again') || !ends) button.textContent = was; tick(); }
 });
-$('send').onclick = () => send($('send')); $('useCode').onclick = () => send($('useCode')); $('again').onclick = () => send($('again'));
+$('send').onclick = () => framed || send($('send')); $('useCode').onclick = () => framed || send($('useCode')); $('again').onclick = () => send($('again'));
 $('useSpare').onclick = () => step('spare'); $('back').onclick = () => step('start');
 
 $('passwordForm').onsubmit = (e) => { e.preventDefault(); attempt(async () => { try { await post('password', { password: $('password').value }); location.reload(); } catch (x) { $('password').select(); throw x; } }); };
@@ -75,11 +75,20 @@ $('code').onpaste = (e) => { // a code is often copied with spaces around or in 
   $('code').value = e.clipboardData.getData('text'); $('code').oninput();
 };
 
+/** Knock's own login, in a frame over this page. Where it can't open, this page asks for the code itself. */
+function useFrame({ frame }) {
+  if (!frame?.addresses.includes(location.origin)) return;
+  const button = ways.password ? $('useCode') : $('send'); const s = document.createElement('script');
+  s.src = `${frame.url}/knock.js`; Object.assign(s.dataset, { app: frame.app, callback: '/api/signin/verify', button: `#${button.id}` });
+  s.onload = () => { framed = true; button.textContent = 'Sign in with Knock'; $('useSpare').hidden = true; };
+  document.body.append(s);
+}
+
 (async () => {
   try {
-    ways = await (await fetch('/api/signin')).json(); step('start');
-    if (!ways.password && !ways.knock) { $('lead').textContent = ''; $('error').textContent = 'No sign-in is set up yet. Run ./install.sh password on the machine Termy runs on.'; }
-  } catch { $('error').textContent = "Termy can't be reached."; }
+    ways = await (await fetch('/api/signin')).json(); step('start'); useFrame(ways);
+    if (!ways.password && !ways.knock) { $('lead').textContent = ''; $('error').textContent = 'No sign-in is set up yet. Run ./install.sh password on the machine Paddock runs on.'; }
+  } catch { $('error').textContent = "Paddock can't be reached."; }
 })();
 // Signed in from another tab or app meanwhile: open by itself.
 const check = async () => { try { if (!busy && !document.hidden && (await fetch('/api/state')).ok) location.reload(); } catch { /* offline */ } };
