@@ -32,6 +32,10 @@ h1{margin:0 0 6px;font-size:30px;line-height:1.15;font-weight:700;letter-spacing
 .six span{display:grid;place-items:center;position:relative;height:58px;border-radius:8px;background:var(--raise);font:600 26px/1 ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace}
 .six:focus-within span.next::after{content:"";position:absolute;bottom:13px;width:18px;height:4px;background:var(--accent);animation:blink 1.1s steps(1) infinite}
 .six.wrong span{background:color-mix(in srgb,var(--bad) 22%,var(--bg));color:var(--bad)}.six.right span{background:color-mix(in srgb,var(--good) 24%,var(--bg));color:var(--good)}
+#cert{margin-top:22px;padding-top:14px;border-top:1px solid var(--line);color:var(--soft);font-size:14px}
+#cert summary{min-height:40px;display:flex;align-items:center;cursor:pointer;color:var(--text);list-style:none}#cert summary::-webkit-details-marker{display:none}
+#cert summary::after{content:"";width:7px;height:7px;margin:-3px 0 0 10px;border:solid currentColor;border-width:0 1.5px 1.5px 0;rotate:45deg}#cert[open] summary::after{margin-top:3px;rotate:225deg}
+#cert p{margin:0 0 12px;text-wrap:pretty}#cert a.main{text-decoration:none;background:none;border:1px solid var(--line);color:var(--text);font-weight:600}#certHow b{color:var(--text);font-weight:600}
 #error:empty{display:none}#error{margin:12px 0 0;color:var(--bad)}
 .links{display:flex;flex-wrap:wrap;gap:2px 22px;margin-top:10px}.links button{min-height:40px;color:var(--soft);text-decoration:underline;text-decoration-color:var(--muted);text-underline-offset:4px}
 .links button:disabled{color:var(--muted);text-decoration:none;cursor:default}@media (hover:hover){.links button:not(:disabled):hover{color:var(--text)}}
@@ -53,6 +57,11 @@ footer span{padding:0 10px;color:var(--soft)}
   <form id="spareForm" hidden><label for="spare">Spare code</label><input class="field" id="spare" inputmode="numeric" autocomplete="off" maxlength="9" required><button class="main">Sign in</button></form>
   <p id="error" role="alert"></p>
   <div class="links"><button id="again" type="button" hidden>Send a new code</button><button id="useCode" type="button" hidden>Use a code instead</button><button id="useSpare" type="button" hidden>I have a spare code</button><button id="back" type="button" hidden>Back</button></div>
+  <details id="cert" hidden><summary>Install Paddock's certificate</summary>
+    <p>Then this device trusts Paddock: the browser stops warning about this address, and can install Paddock as an app.</p>
+    <p><a class="main" href="/paddock.crt" download="paddock.crt">Download the certificate</a></p>
+    <p id="certHow"></p>
+  </details>
 </div></main>
 <footer><b>Signed out</b><span id="host"></span></footer>
 <script src="/signin.js"></script>

@@ -53,7 +53,9 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 .item{display:flex;align-items:center;height:28px;margin:0 6px 1px;color:var(--soft)}
 @media (hover:hover){.item:hover{background:var(--raise)}}
 .item:focus-within{background:var(--raise)}
-.item[data-on]{background:var(--on);color:var(--text)}
+.item[data-on]{color:var(--text)}
+/* The project whose tab is open: a dot at the right, no background. */
+.item[data-on]::before{content:"";position:absolute;right:-3px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--text)}
 .item .go{display:flex;flex:1;align-items:center;min-width:0;height:100%;padding:0 8px 0 32px;text-align:left}
 .item .go .glyph{margin:0 9px 0 -24px}.item .go .glyph svg{width:15px;height:15px}
 /* Centred on their capital letters, like the tabs: a phone's own font may sit higher or lower. */
@@ -175,15 +177,13 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 #boot,#empty{top:0;background:var(--bg)}#empty{z-index:1}
 /* Paddock's own logo, where there is no terminal. */
 .logo{width:72px;height:72px}
-.linking .logo{animation:bob 1.1s ease-in-out infinite alternate}
 #all b:empty{visibility:hidden}
 .note[data-gone]:has(.linking){animation:gone .4s ease-in both;pointer-events:none}
 @keyframes gone{to{opacity:0}}
 .linking{display:grid;justify-items:center;gap:14px}
-.linking .glyph{width:40px;animation:bob 1.1s ease-in-out infinite alternate}.linking .glyph svg{width:40px;height:40px}
+.linking .glyph{width:40px}.linking .glyph svg{width:40px;height:40px}
 .linking i{position:relative;width:132px;height:3px;border-radius:2px;overflow:hidden;background:color-mix(in srgb,var(--text) 14%,transparent)}
 .linking i::after{content:"";position:absolute;inset:0 62% 0 0;border-radius:2px;background:var(--accent);animation:run 1.1s ease-in-out infinite alternate}
-@keyframes bob{from{translate:0 3px}to{translate:0 -4px}}
 @keyframes run{to{translate:163% 0}}
 .tip{position:absolute;left:50%;bottom:14px;z-index:6;max-width:calc(100% - 28px);padding:8px 14px;translate:-50% 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--raise);border:1px solid var(--line);border-radius:6px;font-size:13px}
 .tip[hidden]{display:none}
@@ -224,8 +224,9 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 #viewer h2{margin-bottom:2px;overflow-wrap:anywhere}
 #viewWhere{margin:0 0 12px;color:var(--soft);font-size:13px;overflow-wrap:anywhere}
 #viewBody{max-height:calc(100dvh - 190px);overflow:auto;overscroll-behavior:contain;border-radius:8px;background:var(--bg)}
-#viewBody img{display:block;max-width:100%;max-height:calc(100dvh - 190px);margin:auto;cursor:zoom-in}
-#viewBody img[data-full]{max-width:none;max-height:none;cursor:zoom-out}
+#viewBody img{display:block;max-width:100%;max-height:calc(100dvh - 190px);margin:auto}
+#viewBody.zoom{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;cursor:zoom-in}
+#viewBody.zoom img{transform-origin:50% 50%;flex:none}#viewBody.zoom.in{cursor:grab}#viewBody.zoom.in:active{cursor:grabbing}
 #viewBody video{display:block;max-width:100%;max-height:calc(100dvh - 190px);margin:auto}#viewBody audio{display:block;width:100%}
 #viewBody pre{margin:0;padding:12px;font:13px/1.5 ui-monospace,"Cascadia Code","DejaVu Sans Mono",Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
 #viewBody p{margin:0;padding:20px 12px;color:var(--soft)}
@@ -233,6 +234,8 @@ a.btn[hidden]{display:none}
 a.btn:not([hidden]){display:inline-flex;align-items:center;justify-content:center;color:var(--text);text-decoration:none}
 /* New tab: the icons, the buttons and the headings share one left and one right edge; a row's light reaches 8px past them. */
 #menu{width:min(520px,calc(100vw - 24px))}
+/* app.js keeps its height from shrinking while it is open; the space left goes above the buttons. */
+#menu>div{box-sizing:border-box;min-height:100%;display:flex;flex-direction:column}#menu #menuErr{flex:1 0 auto}
 #menu h3{margin:22px 0 10px}#menu h2+h3{margin-top:0}
 /* One line each: the row scrolls sideways, and its + stays in view at the end. */
 #menu .chips{position:relative;flex-wrap:nowrap;gap:8px;margin:-3px;padding:3px;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none}
@@ -253,6 +256,7 @@ a.btn:not([hidden]){display:inline-flex;align-items:center;justify-content:cente
 #projects .open{display:flex;align-items:baseline;gap:10px;white-space:nowrap}
 #projects .open span{flex:1;min-width:0}
 #projects .glyph,#projects .plus{width:36px;padding-left:0}
+#installCert a{color:var(--accent)}
 #ask{width:min(380px,calc(100vw - 24px));overflow-wrap:anywhere}
 #ask h2{margin-bottom:4px}
 #askText{margin:0;color:var(--soft);font-size:14px;text-wrap:pretty}
@@ -272,7 +276,7 @@ a.btn:not([hidden]){display:inline-flex;align-items:center;justify-content:cente
 #keys>span,#keys>.slim{grid-column:span 4}
 #keys>.third{grid-column:span 4}
 #keys svg{width:22px;height:22px;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#keys button:active{background:var(--held)}
+#keys button:active,#keys button.down{background:var(--held);transition:none}
 #keys button[aria-pressed=true]{background:var(--accent);color:var(--ink)}
 @media (pointer:coarse){.pane .xterm{padding:4px}#app{--status:20px}#status .size,#status .font{display:none}#pop,#popAll{display:none}#keys{display:grid}.nokeys #keys{display:none}.tab .x{opacity:1;width:24px;height:24px;margin-right:3px}.tab .x::after{inset:-4px -3px -4px -6px}.item{height:40px}.item .act,.item:hover .act,.item:focus-within .act{display:none}.item .cont,.item:hover .cont,.item:focus-within .cont{display:grid;width:auto;padding:0 10px}.item:hover .live,.item:focus-within .live,.item .live{display:flex;padding-right:14px}}
 @media (max-width:700px){
@@ -281,6 +285,8 @@ a.btn:not([hidden]){display:inline-flex;align-items:center;justify-content:cente
   #menu h2,#editor h2,#adder h2,#devicer h2,#switcher h2,#settings h2,#ask h2,#viewer h2{position:sticky;top:0;z-index:2;background:var(--bar);margin:-16px -16px 4px;padding:26px 16px 10px;touch-action:none}
   #menu h2::before,#editor h2::before,#adder h2::before,#devicer h2::before,#switcher h2::before,#settings h2::before,#ask h2::before,#viewer h2::before{content:"";position:absolute;top:9px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--muted)}
   #viewer{min-width:0;max-height:92dvh}#viewer h2{margin-bottom:0}#viewBody,#viewBody img,#viewBody video{max-height:calc(92dvh - 200px)}
+  #viewer.pic{height:100dvh;max-height:100dvh;margin:0;border-width:0;border-radius:0}#viewer.pic>div{display:flex;flex-direction:column;height:100%}
+  #viewer.pic #viewBody{flex:1;min-height:0;max-height:none}#viewer.pic #viewBody img{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
   #folders button{min-height:44px}
   .project,#projects .project,#projects .newrow{min-height:56px}#projects .btn{min-height:40px}#menu .chips button{height:40px}.seg button{height:42px}.chips button{height:40px;padding:0 16px;border-radius:20px}
   #menu .foot .btn,#editor .foot .btn,#adder .foot .btn,#devicer .foot .btn,#switcher .foot .btn,#settings .foot .btn,#ask .foot .btn,#viewer .foot .btn{flex:1;margin:0;padding:0 8px;min-height:46px}
@@ -383,6 +389,7 @@ h3{margin:14px 0 6px;font-size:13px;color:var(--soft)}
 .err:empty{display:none}
 label{display:block;margin-bottom:12px;color:var(--soft)}
 input,select{display:block;width:100%;height:40px;margin-top:4px;padding:0 10px;font-size:16px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px}
+input[hidden]{display:none}
 .mono{font-family:ui-monospace,monospace}
 .foot{margin-top:16px}
 .foot .left{margin-right:auto}
@@ -394,7 +401,7 @@ input,select{display:block;width:100%;height:40px;margin-top:4px;padding:0 10px;
 /* Things you pick up (springs.js) float above the rest. */
 #bar,#bar .icon,#all{touch-action:none} /* a swipe that starts on these must not become the browser's Back */
 #tabs,#tabs *{touch-action:pan-x pan-y} #tabs{overscroll-behavior:contain} /* a swipe scrolls the tabs; holding one picks it up */
-#tabs,#tabList,#places,#devices,#tree{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#bar,#side,#ctx,#beside,#tabs,#tabList,#places,#devices,#tree{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #tabList,#places{position:relative}
 .lift{position:fixed;z-index:50;top:0;left:0;margin:0;pointer-events:none}
 [data-held]{z-index:5;cursor:grabbing}
@@ -404,6 +411,27 @@ input,select{display:block;width:100%;height:40px;margin-top:4px;padding:0 10px;
 @keyframes pop{from{opacity:0}}
 dialog[open]{animation:pop .12s ease-out}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}[data-fade]>.work{display:none}}
+/* The image editor (painter.js): the picture fills the window, the tools are below it. */
+#painter{width:min(1100px,calc(100vw - 24px));height:min(860px,calc(100dvh - 24px));max-height:none;overflow:hidden}
+#painter>div{display:flex;flex-direction:column;height:100%;padding:0}
+.paintHead{display:flex;align-items:center;gap:8px;padding:10px 12px 8px 16px}#painter h2{flex:1;margin:0;padding:0}
+#paintArea{position:relative;flex:1;min-height:0;background:var(--bg)}
+#paintCanvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.paintBar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 16px;border-top:1px solid var(--line)}
+#paintTools{display:flex;gap:4px}
+#paintTools button,#paintUndo{display:flex;align-items:center;gap:6px;height:34px;padding:0 10px;border-radius:8px;color:var(--soft)}
+#paintTools button[aria-pressed=true]{background:var(--held);color:var(--text)}
+#paintUndo:disabled{opacity:.4;cursor:default}
+#paintColours{display:flex;gap:8px}
+#paintColours button{width:26px;height:26px;border:2px solid var(--line);border-radius:50%}
+#paintColours button[aria-pressed=true]{outline:2px solid var(--text);outline-offset:2px}
+#painter .foot{margin:0;padding:10px 16px 14px;border-top:1px solid var(--line)}
+@media (max-width:700px),(pointer:coarse){
+  #painter{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;border:0;border-radius:0}
+  #painter .foot{padding-bottom:calc(14px + env(safe-area-inset-bottom))}#painter .foot .btn{flex:1;margin:0;min-height:46px}
+  #paintTools button,#paintUndo{height:42px}#paintColours button{width:30px;height:30px}
+}
+@media (max-width:520px){#paintTools span,#paintUndo span{display:none}.paintBar{gap:8px 10px;padding:10px 12px}#paintColours{gap:7px}}
 </style>
 </head>
 <body>
@@ -438,6 +466,7 @@ dialog[open]{animation:pop .12s ease-out}
 <dialog id="installer"><div>
   <h2 tabindex="-1" autofocus style="outline:none">Install Paddock</h2>
   <p id="installHow" style="margin:0"></p>
+  <p id="installCert" style="margin:12px 0 0" hidden>If the browser warned about this address, install Paddock's certificate on this device first: <a href="/paddock.crt" download="paddock.crt">download it</a>, then search your device's settings for <b>CA certificate</b> and install it from there. Reopen Paddock afterwards.</p>
   <div class="row foot"><button class="btn main" id="installClose">Done</button></div>
 </div></dialog>
 <dialog id="switcher"><div>
@@ -482,6 +511,18 @@ dialog[open]{animation:pop .12s ease-out}
   <div class="row foot"><a class="btn" id="viewSave">Download</a><a class="btn" id="viewOpen" target="_blank" rel="noopener">Open</a><button class="btn main" id="viewClose">Close</button></div>
 </div></dialog>
 <dialog id="ask" aria-labelledby="askTitle"><div><h2 id="askTitle"></h2><p id="askText"></p><div class="row foot"><button class="btn" id="askNo">Keep it</button><button class="btn main" id="askYes">Close tab</button></div></div></dialog>
-<script src="/xterm.js"></script><script src="/fit.js"></script><script src="/icons.js"></script><script src="/springs.js"></script><script src="/links.js"></script><script src="/app.js"></script>
+<dialog id="painter" aria-labelledby="paintTitle"><div>
+  <div class="paintHead"><h2 id="paintTitle"></h2><button type="button" id="paintUndo" title="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10.500a5.500 5.500 0 0 1 0 11H11"/></svg><span>Undo</span></button></div>
+  <div id="paintArea"><canvas id="paintCanvas"></canvas></div>
+  <div class="paintBar">
+    <div id="paintTools">
+      <button type="button" data-tool="brush" title="Brush"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5a2.100 2.100 0 0 1 3 3L8 19z"/></svg><span>Brush</span></button>
+      <button type="button" data-tool="mark" title="Highlighter"><svg viewBox="0 0 24 24"><path d="M14 4l6 6-7.500 7.500H7V12zM7 12l6 6M4 21h7"/></svg><span>Highlighter</span></button>
+    </div>
+    <div id="paintColours"></div>
+  </div>
+  <div class="row foot"><button class="btn" id="paintCancel">Cancel</button><button class="btn main" id="paintAttach">Attach</button></div>
+</div></dialog>
+<script src="/xterm.js"></script><script src="/fit.js"></script><script src="/icons.js"></script><script src="/springs.js"></script><script src="/links.js"></script><script src="/painter.js"></script><script src="/app.js"></script>
 </body>
 </html>

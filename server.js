@@ -241,7 +241,7 @@ async function start(tab, size, prompt, resume) {
 }
 
 /** Open a tab: { tab, prompted }. Only /mcp gives a folder, a name and a prompt; `prompted` says if the agent got that along. */
-async function openTab(place, agent, size, { folder, name, prompt, mcp } = {}) {
+async function openTab(place, agent, size, { folder, name, prompt, mcp, after } = {}) {
   const bad = folder && (folder.length > 500 ? 'That folder is too long.' : badPath(folder));
   if (bad) throw new Fail(400, bad);
   const base = name || place.name || agent.name;
@@ -249,7 +249,8 @@ async function openTab(place, agent, size, { folder, name, prompt, mcp } = {}) {
   const prompted = !!prompt && !!firstPrompt(agent.command);
   await start(tab, size, prompted && prompt);
   tab.name = tabName(base);
-  state.tabs.push(tab);
+  const at = after ? state.tabs.findIndex((t) => t.id === after) : -1; // right after the tab it was opened from, or last
+  state.tabs.splice(at < 0 ? state.tabs.length : at + 1, 0, tab);
   if (place.name && !mcp) place.last = agent.id;
   active(tab, !mcp);
   save();
@@ -296,25 +297,27 @@ const mark = (x) => ({ ...x, resumes: !!resumeCommand(x.command) });
 
 // ---------- which terminals are working: those whose text keeps changing. Looked up only while a page asks, so an unwatched Paddock does nothing.
 const touched = new Map(); // tab id -> when the user last typed, resized or opened it: what it prints then is an answer to that
-const changing = new Map(); // tab id -> up to 3: one more for each look that found new text, one less for each that didn't. Working from 2
+const changing = new Map(); // tab id -> up to 5: one more for each look that found new text, one less for each that didn't. Working from 3
 const text = new Map(); // tab id -> checksum of its text at the last look
 const asking = new Set(); // ids of the tabs whose program asks the user something
+const waiting = new Set(); // ids of the tabs whose agent has work going on in the background, its screen still meanwhile
 const looked = new Map(); // device id -> { at, wait }
+const running = new Map(); // device id -> the look under way
 async function look(d) {
   const last = looked.get(d.id);
   if (last && Date.now() - last.at < last.wait) return;
-  if (last && Date.now() - last.at > 15000) for (const t of state.tabs) if (t.device === d.id) { changing.delete(t.id); text.delete(t.id); } // nobody watched for a while
+  if (last && Date.now() - last.at > 15000) for (const t of state.tabs) if (t.device === d.id) { changing.delete(t.id); text.delete(t.id); waiting.delete(t.id); } // nobody watched for a while; all screens are read again below
   const me = { at: Date.now(), wait: 20000 }; looked.set(d.id, me); // no second look while this one runs
   const gap = last ? (Date.now() - last.at) / 1000 : Infinity; // a question stays still, so after a while without looking all screens are read
   const now = await dev.screens(d, DATA, gap > 15 ? 1e9 : Math.ceil(gap) + 3);
-  me.at = Date.now(); me.wait = now ? 1600 : 60000; // a device that is off is left alone for a minute
+  if (!now) { me.at = Date.now(); me.wait = 60000; } else me.wait = 700; // every 0.7 s from the start of the last look; a device that is off is left alone for a minute
   for (const t of state.tabs) {
     if (t.device !== d.id) continue;
     const seen = now?.get(`t-${t.id}`); const sum = seen?.sum; const was = text.get(t.id); const n = changing.get(t.id) || 0;
-    if (sum) { text.set(t.id, sum); asking[seen.asks ? 'add' : 'delete'](t.id); }
-    const on = sum && was && sum !== was && (n >= 2 || Date.now() - (touched.get(t.id) || 0) > 2500); // typing doesn't start it, and doesn't stop it
-    changing.set(t.id, on ? Math.min(3, n + 1) : Math.max(0, n - 1));
-    if (on && n >= 1) active(t);
+    if (sum) { text.set(t.id, sum); asking[seen.asks ? 'add' : 'delete'](t.id); waiting[seen.behind ? 'add' : 'delete'](t.id); } // a still screen isn't read again, and doesn't need to be: it changes when that work ends
+    const on = sum && was && sum !== was && (n >= 3 || Date.now() - (touched.get(t.id) || 0) > 2500); // typing doesn't start it, and doesn't stop it
+    changing.set(t.id, on ? Math.min(5, n + 1) : Math.max(0, n - 1)); // looks come every 0.7 s: working after 3 in a row, until 3 without
+    if (on && n >= 2) active(t);
   }
 }
 /** Something happened in a tab: the user sent something or opened it, or its agent is working. Its project, or home folder, keeps when (`used`) and since when without a pause (`since`). */
@@ -332,10 +335,16 @@ function recent() {
   const now = Date.now(); const on = (p) => now - p.used < PAUSE;
   return [...state.projects, ...Object.values(state.homes)].filter((p) => p.used).sort((a, b) => on(b) - on(a) || (on(a) ? b.since - a.since : b.used - a.used)).map((p) => p.id);
 }
-/** The last known answer, at once; a slow device must not hold it up. */
-function working() {
-  for (const id of new Set(state.tabs.map((t) => t.device))) { const d = device(id); if (d) look(d).catch(() => {}); }
-  return { tabs: state.tabs.filter((t) => changing.get(t.id) >= 2 && !asking.has(t.id)).map((t) => t.id), asks: state.tabs.filter((t) => asking.has(t.id)).map((t) => t.id), recent: recent() };
+/** What the screens show now: it waits for the look it starts, but a slow device doesn't hold it up for long. */
+async function working() {
+  const looks = [];
+  for (const id of new Set(state.tabs.map((t) => t.device))) {
+    const d = device(id); if (!d) continue;
+    if (!running.has(id)) running.set(id, look(d).catch(() => {}).finally(() => running.delete(id)));
+    looks.push(running.get(id));
+  }
+  await Promise.race([Promise.all(looks), new Promise((r) => setTimeout(r, 1200))]); // a fresh answer, unless a device is slow
+  return { tabs: state.tabs.filter((t) => (changing.get(t.id) >= 3 || waiting.has(t.id)) && !asking.has(t.id)).map((t) => t.id), asks: state.tabs.filter((t) => asking.has(t.id)).map((t) => t.id), recent: recent() };
 }
 
 async function api(method, parts, query, body) {
@@ -390,7 +399,7 @@ async function api(method, parts, query, body) {
   if (what === 'tabs') {
     if (method === 'POST' && !id) {
       const place = placeOf(String(body.place));
-      return (await openTab(place, agentOn(place.device, String(body.agent)), body)).tab;
+      return (await openTab(place, agentOn(place.device, String(body.agent)), body, { after: typeof body.after === 'string' ? body.after : undefined })).tab;
     }
     if (method === 'POST' && id === 'reopen') return reopenTab(body);
     const tab = find(state.tabs, id);
@@ -421,6 +430,7 @@ const FILES = {
   '/': [path.join(__dirname, 'ui/index.html'), 'text/html; charset=utf-8'],
   '/icons.js': [path.join(__dirname, 'ui/icons.js'), 'text/javascript; charset=utf-8'],
   '/links.js': [path.join(__dirname, 'ui/links.js'), 'text/javascript; charset=utf-8'],
+  '/painter.js': [path.join(__dirname, 'ui/painter.js'), 'text/javascript; charset=utf-8'],
   '/app.js': [path.join(__dirname, 'ui/app.js'), 'text/javascript; charset=utf-8'],
   '/manifest.json': [path.join(__dirname, 'ui/manifest.json'), 'application/manifest+json'],
   '/icon-192.png': [path.join(__dirname, 'ui/icon-192.png'), 'image/png'],
@@ -508,8 +518,13 @@ async function answer(req, res) {
     if (!auth.reachable(req)) return send(403, { error: 'Home network or VPN only.' });
     const url = new URL(req.url, 'http://paddock');
     if (url.pathname === '/health') return send(200, { ok: true });
+    if (url.pathname === '/paddock.crt' && tls.ca) return send(200, tls.ca, 'application/x-x509-ca-cert', { 'Content-Disposition': 'attachment; filename="paddock.crt"' }); // public; its key stays here
+    const asked = (() => { try { return new URL(`http://${req.headers.host}`).hostname; } catch { return ''; } })();
+    if (tls.on && asked && !req.socket.encrypted && req.method === 'GET' && (req.headers['sec-fetch-dest'] === 'document' || req.headers['upgrade-insecure-requests'] === '1') && !/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(asked)) {
+      return send(302, '', 'text/plain', { Location: `https://${asked}:${tls.port}${url.pathname}${url.search}` }); // pages open over https; scripts and agents keep http. Over http Chrome sends no Sec-Fetch headers, but asks for https this way
+    }
     if (url.pathname === '/mcp') return await mcp(req, res, send); // has a key of its own, good for nothing else
-    if (url.pathname === '/api/signin' && req.method === 'GET') return send(200, { ...auth.ways(), frame: await auth.frame() });
+    if (url.pathname === '/api/signin' && req.method === 'GET') return send(200, { ...auth.ways(), frame: await auth.frame(), ownCert: !!(tls.ca && req.socket.encrypted && tls.ownFor(req.socket.servername)) });
     if (url.pathname.startsWith('/api/signin/') && req.method === 'POST') {
       if (!auth.sameOrigin(req)) return send(403, { error: 'Cross-site request refused.' });
       const body = await readBody(req);
@@ -519,6 +534,8 @@ async function answer(req, res) {
       if (way === 'verify') return send(200, { ok: true }, undefined, { 'Set-Cookie': await auth.verifyCode(req, body || {}) });
       return send(404, { error: 'Not found' });
     }
+    // The sign-in page's own script, whatever the answer below: a page shown as signed out must work even if the next check says otherwise.
+    if (url.pathname === '/signin.js') return send(200, fs.readFileSync(path.join(__dirname, 'ui/signin.js')), 'text/javascript');
     const known = await auth.signedIn(req);
     if (known !== true) {
       if (url.pathname === '/') {
@@ -528,7 +545,6 @@ async function answer(req, res) {
       }
       if (url.pathname === '/logo.svg') return send(200, fs.readFileSync(FILES['/logo.svg'][0]), FILES['/logo.svg'][1]); // the sign-in page's icon
       if (url.pathname === '/themes.js') return send(200, fs.readFileSync(FILES['/themes.js'][0]), FILES['/themes.js'][1]);
-      if (url.pathname === '/signin.js') return send(200, fs.readFileSync(path.join(__dirname, 'ui/signin.js')), 'text/javascript');
       return known === null ? send(503, { error: "Knock can't be reached to check your sign-in." }) : send(401, { error: 'Sign in first.' });
     }
     if (url.pathname.startsWith('/api/')) {
@@ -612,7 +628,7 @@ async function terminal(ws, req, id) {
     const all = clients.get(id);
     if (all?.delete(ws) && !all.size) clients.delete(id);
     if (front.get(id) === ws) front.delete(id);
-    if (!state.tabs.some((t) => t.id === id)) { touched.delete(id); changing.delete(id); text.delete(id); asking.delete(id); }
+    if (!state.tabs.some((t) => t.id === id)) { touched.delete(id); changing.delete(id); text.delete(id); asking.delete(id); waiting.delete(id); }
     if (term) { const t = term; term = null; try { t.kill('SIGHUP'); } catch { /* gone */ } } // only the viewer; the session stays
   });
 
@@ -684,17 +700,28 @@ const port = Number(process.env.PADDOCK_PORT || config.port || 8310);
 const host = process.env.PADDOCK_HOST || '0.0.0.0';
 server.listen(port, host, () => console.log(`Paddock on ${host}:${port}`));
 
-// The same page over https, which browsers want before they install it as an app. Same checks as above. See extras/https.
-const tls = { port: Number(process.env.PADDOCK_HTTPS_PORT || config.httpsPort || 0), cert: path.join(DATA, 'tls/cert.pem'), key: path.join(DATA, 'tls/key.pem') };
+// The same page over https, which browsers want before they install it as an app. Same checks as above.
+// Paddock's own certificate (cert.js) by default; one given in tls/cert.pem is used for the names it is for. See README, HTTPS.
+const tls = { port: Number(process.env.PADDOCK_HTTPS_PORT ?? config.httpsPort ?? 8311), cert: path.join(DATA, 'tls/cert.pem'), key: path.join(DATA, 'tls/key.pem'), on: false };
 if (tls.port) {
-  const read = () => ({ cert: fs.readFileSync(tls.cert), key: fs.readFileSync(tls.key) });
+  let given = null;
+  const readGiven = () => {
+    try { const cert = fs.readFileSync(tls.cert); given = { x509: new crypto.X509Certificate(cert), ctx: require('tls').createSecureContext({ cert, key: fs.readFileSync(tls.key) }) }; }
+    catch (e) { if (e.code !== 'ENOENT') console.error(`https: ${tls.cert}: ${e.message}`); given = null; }
+  };
+  readGiven();
+  tls.ownFor = (servername) => !(given && servername && given.x509.checkHost(servername)); // which one a browser was shown
   try {
-    const secure = https.createServer(read(), answer);
+    const mine = require('./cert.js').own(path.join(DATA, 'tls/own'));
+    tls.ca = mine.ca;
+    const secure = https.createServer({ cert: mine.cert, key: mine.key, SNICallback: (name, done) => done(null, tls.ownFor(name) ? null : given.ctx) }, answer);
     secure.on('upgrade', onUpgrade);
     secure.on('error', (e) => console.error(`https: ${e.message}`)); // plain http keeps working
-    secure.listen(tls.port, host, () => console.log(`Paddock on https ${host}:${tls.port}`));
-    fs.watchFile(tls.cert, { interval: 60000 }, () => { // renewed
-      try { secure.setSecureContext(read()); console.log('https: new certificate'); } catch (e) { console.error(`https: ${e.message}`); }
-    });
+    secure.listen(tls.port, host, () => { tls.on = true; console.log(`Paddock on https ${host}:${tls.port}`); });
+    fs.watchFile(tls.cert, { interval: 60000 }, () => { readGiven(); console.log('https: new certificate'); }); // renewed
+    setInterval(() => { // a new address, or a year gone by
+      try { const m = require('./cert.js').own(path.join(DATA, 'tls/own')); if (m.made) { secure.setSecureContext({ cert: m.cert, key: m.key }); console.log('https: new certificate of its own'); } }
+      catch (e) { console.error(`https: ${e.message}`); }
+    }, 3600000).unref();
   } catch (e) { console.error(`No https: ${e.message}`); }
 }

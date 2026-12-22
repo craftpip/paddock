@@ -159,9 +159,13 @@ To reach it from outside, use a VPN such as WireGuard.
 
 ### HTTPS
 
-Browsers install Paddock as an app only from an `https://` address. Put a certificate in `~/.config/paddock/tls/cert.pem` and `key.pem`, set `"httpsPort": 8311` in `config.json`, restart, and point a name at the machine in your home DNS (Pi-hole: Local DNS records). Paddock notices a renewed certificate by itself.
+Browsers install Paddock as an app only from an `https://` address, so Paddock serves one by itself, on port 8311 (`"httpsPort"` in `config.json`; `0` turns it off). Opening a page at the plain `http://` address takes you there; scripts and agents keep plain http.
 
-With Nginx Proxy Manager on the same machine, `extras/https/install.sh <container> '*.example.com'` copies its certificate and looks for a renewed one daily. Paddock still answers directly; the proxy is not involved.
+Its certificate is its own: on first start Paddock makes a small certificate authority in `~/.config/paddock/tls/own/`, and from it a certificate for the machine's addresses, renewed by itself when they change. The authority can sign only for home-network addresses and the machine's own name, so it can't be used to pose as other websites.
+
+Until a device trusts that authority, its browser warns about the address once (Advanced, then Proceed) and won't offer to install the app. The sign-in page then shows **Install Paddock's certificate**, with a download and the steps for that device. On Android: download it, search Settings for *CA certificate*, and install it from there.
+
+With a certificate of your own for a name (such as a wildcard from Let's Encrypt), put it in `~/.config/paddock/tls/cert.pem` and `key.pem`, and point that name at the machine in your home DNS. Paddock uses it for the names it is for, its own certificate for the rest, and notices a renewed one by itself. With Nginx Proxy Manager on the same machine, `extras/https/install.sh <container> '*.example.com'` copies its certificate and looks for a renewed one daily; the proxy is not involved in answering.
 
 ## Window positions on KDE Wayland
 

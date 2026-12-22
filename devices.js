@@ -88,13 +88,19 @@ async function screens(d, dataDir, within = 4) {
 [ $((now - at)) -gt ${+within} ] && continue; c=$(${TMUX} capture-pane -p -t "=$s:" 2>/dev/null </dev/null)
 echo "$s $(printf '%s\n' "$c" | cksum | tr ' ' :) $(printf '%s\n' "$c" | grep -v '^[[:space:]]*$' | tail -n 8 | base64 | tr -d '\n')"; done; true`, dataDir);
   if (r.code !== 0) return null;
-  return new Map(r.out.trim().split(/\r?\n/).filter(Boolean).map((x) => { const [s, sum, end = ''] = x.split(' '); return [s, { sum, asks: asks(Buffer.from(end, 'base64').toString()) }]; }));
+  return new Map(r.out.trim().split(/\r?\n/).filter(Boolean).map((x) => { const [s, sum, end = ''] = x.split(' '); const tail = Buffer.from(end, 'base64').toString(); return [s, { sum, asks: asks(tail), behind: behind(tail) }]; }));
 }
 /** Is the program asking the user something? The last lines of a question say which key answers it (Claude, Codex, opencode, Antigravity), or it ends in (y/n) or a password. */
 function asks(screen) {
   const end = screen.split('\n').map((l) => l.replace(/[\u2500-\u259f|]/g, ' ').trim()).filter(Boolean).slice(-3);
   return /\((y|yes)\/(n|no)\)[\s:?]*$|\[y\/n\][\s:?]*$|\bpass(word|phrase)\b[^:]*:$/i.test(end.at(-1) || '')
     || end.some((l) => !/^[❯›>]/.test(l) && /\b(enter|esc) (to )?(confirm|select|submit|continue|cancel|dismiss|reject)\b|\(esc\)$/i.test(l)); // a line with a mark in front is what the user is typing
+}
+
+/** Is the agent waiting on work of its own in the background? Claude's bottom line counts it ("· 2 shells", "· 1 background task"); the screen stays still meanwhile. */
+function behind(screen) {
+  const end = screen.split('\n').map((l) => l.trim()).filter(Boolean).slice(-3);
+  return end.some((l) => /·/.test(l) && /(^|·)\s*\d+ (shells?|bash(es)?|background (tasks?|agents?|jobs?)|local agents?|agents?)\b/i.test(l) && !/^[❯›>]/.test(l)); // not in what the user is typing
 }
 
 /** Have tmux paint the whole screen again in the browser. */
@@ -249,4 +255,4 @@ function attach(d, session, { cols, rows }, dataDir) {
   });
 }
 
-module.exports = { q, qPath, argv, run, folderExists, create, status, screens, asks, foreground, glance, peek, capture, type, press, installed, scanContainers, containerSetup, killInContainer, conversation, kill, repaint, folders, history, putFile, getFile, attach };
+module.exports = { q, qPath, argv, run, folderExists, create, status, screens, asks, behind, foreground, glance, peek, capture, type, press, installed, scanContainers, containerSetup, killInContainer, conversation, kill, repaint, folders, history, putFile, getFile, attach };

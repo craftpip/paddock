@@ -84,9 +84,21 @@ function useFrame({ frame }) {
   document.body.append(s);
 }
 
+/** On Paddock's own certificate: how to make this device trust it. */
+function showCert(on) {
+  $('cert').hidden = !on;
+  if (!on) return;
+  const ua = navigator.userAgent; const b = (t) => `<b>${t}</b>`;
+  $('certHow').innerHTML = /Android/.test(ua) ? `Then search Settings for ${b('CA certificate')}, choose ${b('Install a certificate')}, then ${b('CA certificate')}, and pick paddock.crt. Close Paddock and open it again.`
+    : /iPhone|iPad/.test(ua) ? `Then open Settings, ${b('Profile Downloaded')}, and install it. After that, turn on Paddock in Settings → General → About → ${b('Certificate Trust Settings')}.`
+    : /Macintosh/.test(ua) ? `Then open it, add it to your keychain, double-click ${b('Paddock')} in Keychain Access and set ${b('When using this certificate')} to Always Trust.`
+    : /Windows/.test(ua) ? `Then open it, choose ${b('Install Certificate')}, Current User, and put it in ${b('Trusted Root Certification Authorities')}.`
+    : `Then in Chrome open Settings → Privacy and security → Security → ${b('Manage certificates')}, and import it under your own authorities, trusted for websites. Restart the browser.`;
+}
+
 (async () => {
   try {
-    ways = await (await fetch('/api/signin')).json(); step('start'); useFrame(ways);
+    ways = await (await fetch('/api/signin')).json(); step('start'); useFrame(ways); showCert(ways.ownCert);
     if (!ways.password && !ways.knock) { $('lead').textContent = ''; $('error').textContent = 'No sign-in is set up yet. Run ./install.sh password on the machine Paddock runs on.'; }
   } catch { $('error').textContent = "Paddock can't be reached."; }
 })();

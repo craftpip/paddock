@@ -169,6 +169,25 @@ test('https has the same checks as http', async () => {
   assert.equal(await socket({ Cookie: H.Cookie, Origin: own }), 4004); // let in; there is no such tab
 });
 
+test('https with a certificate of its own, a given one for its names, and pages moved from http', async () => {
+  const caPem = await (await fetch(`${base}/paddock.crt`)).text();
+  const ca = new crypto.X509Certificate(caPem);
+  assert.ok(ca.ca, 'an authority');
+  assert.doesNotMatch(caPem, /PRIVATE KEY/); // its key stays on the machine
+  const shown = (o) => new Promise((ok, no) => { const r = https.get({ host: '127.0.0.1', port: SPORT, path: '/api/signin', agent: false, ...o }, (x) => { const cert = x.socket.getPeerX509Certificate(); let b = ''; x.on('data', (d) => { b += d; }); x.on('end', () => ok({ cert, body: JSON.parse(b) })); }); r.on('error', no); });
+  const ip = await shown({ ca: caPem }); // trusted once the authority is installed
+  assert.ok(ip.cert.verify(ca.publicKey));
+  assert.equal(ip.body.ownCert, true);
+  const named = await shown({ servername: 'localhost', rejectUnauthorized: false }); // the given one is for localhost
+  assert.equal(named.cert.subject, 'CN=localhost');
+  assert.equal(named.body.ownCert, false);
+  assert.equal((await (await fetch(`${base}/api/signin`)).json()).ownCert, false);
+  const page = (host) => new Promise((ok, no) => require('http').get({ host: '127.0.0.1', port: PORT, agent: false, path: '/?x=1', headers: { Host: host, 'Upgrade-Insecure-Requests': '1', Accept: 'text/html' } }, (r) => { r.resume(); ok([r.statusCode, r.headers.location]); }).on('error', no));
+  assert.deepEqual(await page('10.1.2.3:8310'), [302, `https://10.1.2.3:${SPORT}/?x=1`]);
+  assert.deepEqual(await page(`localhost:${PORT}`), [401, undefined]); // localhost is already secure
+  assert.equal((await fetch(`${base}/health`, { headers: { Host: '10.1.2.3' } })).status, 200); // and scripts keep http
+});
+
 test('project input is checked', async () => {
   assert.equal((await call('POST', '/api/projects', { name: 'x', device: 'here', path: '/nope/nope' })).status, 400);
   assert.equal((await call('POST', '/api/projects', { name: 'x', device: 'here', path: 'relative' })).status, 400);
@@ -216,10 +235,12 @@ test('a terminal whose text keeps changing counts as working, one that redraws t
   const loud = await add('Loud', 'while :; do date +%N; sleep 0.3; done'); const still = await add('Still', 'while :; do printf "\\rsame"; sleep 0.3; done');
   const now = async () => (await call('GET', '/api/working')).tabs;
   await sleep(3000); // both print their command at first
-  await until(async () => (await now()).includes(loud), 'loud tab working');
+  let at = Date.now(); await until(async () => (await now()).includes(loud), 'loud tab working');
+  assert.ok(Date.now() - at < 4000, `working after ${Date.now() - at} ms`); // the first look only learns the text
   for (let i = 0; i < 12; i++) { assert.ok(!(await now()).includes(still)); await sleep(500); }
-  const c = open(loud); await until(() => c.ready, 'ready'); c.ws.send('\x03'); // stopped
-  await until(async () => !(await now()).includes(loud), 'loud tab stopped');
+  const c = open(loud); await until(() => c.ready, 'ready'); await sleep(3000); c.ws.send('\x03'); // stopped
+  at = Date.now(); await until(async () => !(await now()).includes(loud), 'loud tab stopped');
+  assert.ok(Date.now() - at < 4000, `stopped after ${Date.now() - at} ms`);
   for (const id of [loud, still]) await call('DELETE', `/api/tabs/${id}?force=1`);
 });
 
@@ -235,11 +256,16 @@ test('a program that asks the user something is found', async () => {
     'Continue? [Y/n] ', '[sudo] password for me: ']) assert.ok(asks(box(q)), q);
   for (const q of ['✻ Thinking… (35s)\n────\n❯ \n────\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt', 'Press enter to confirm, it said.\nDone.\n────\n❯ \n────\n  ? for shortcuts',
     '────\n❯ press enter to confirm\n────\n  ? for shortcuts', 'Continue? [Y/n] y\nme@here:~$ ']) assert.ok(!asks(box(q)), q);
+  const { behind } = require('./devices'); // work in the background: Claude's screen is still meanwhile
+  for (const q of ['done 9:53 PM · 2 shells still running\n────\n❯ \n────\n  ⏵⏵ auto mode on · 2 shells · ctrl+t to hide tasks', '❯ \n────\n  ⏵⏵ auto mode on · 1 background task · ↓ to manage']) assert.ok(behind(box(q)), q);
+  for (const q of ['❯ tell me about 2 shells · please\n────\n  ⏵⏵ auto mode on', 'I started 3 agents · all done\n❯ \n────\n  ⏵⏵ auto mode on', 'me@here:~$ ']) assert.ok(!behind(box(q)), q);
   const t = await call('POST', '/api/tabs', { place: 'home:here', agent: 'shell' }); const now = async () => (await call('GET', '/api/working')).asks.includes(t.id);
   const c = open(t.id); await until(() => c.ready, 'ready'); await sleep(300); assert.ok(!await now());
-  c.ws.send("read -p 'Sure? (y''/n) ' x\r"); await until(now, 'question seen');
+  let at = Date.now(); c.ws.send("read -p 'Sure? (y''/n) ' x\r"); await until(now, 'question seen');
+  assert.ok(Date.now() - at < 2000, `seen after ${Date.now() - at} ms`); // the page asks every second: on screen within 3
   await sleep(6000); assert.ok(await now()); // it stands still, and is still a question
-  c.ws.send('y\r'); await until(async () => !await now(), 'answered');
+  at = Date.now(); c.ws.send('y\r'); await until(async () => !await now(), 'answered');
+  assert.ok(Date.now() - at < 2000, `gone after ${Date.now() - at} ms`);
   await call('DELETE', `/api/tabs/${t.id}?force=1`);
 });
 
@@ -551,6 +577,8 @@ test('tabs and projects keep the order they are dropped in', async () => {
   await call('POST', `/api/tabs/${ids[2]}/move`, { before: '' });
   assert.deepEqual(await order(), ids);
   assert.equal((await call('POST', '/api/tabs/nope/move', { before: '' })).status, 404);
+  const next = (await call('POST', '/api/tabs', { place: 'home:here', agent: 'shell', after: ids[0] })).id; ids.push(next); // opened from the first: right after it
+  assert.deepEqual(await order(), [ids[0], next, ids[1], ids[2]]);
   for (const id of ids) await call('DELETE', `/api/tabs/${id}?force=1`);
 });
 
@@ -572,7 +600,7 @@ test('container agents from before container devices are carried over', async ()
   fs.writeFileSync(path.join(old, 'state.json'), JSON.stringify({ projects: [],
     agents: [{ id: 'a1', name: 'opencode', device: 'here', container: 'box', command: 'opencode' }, { id: 'a2', name: 'Mine', device: 'here', command: 'htop' }],
     tabs: [{ id: 'aaaaaaaaaa', place: 'home:here', agent: 'a1', container: 'box', user: '1:1', name: 'x', device: 'here', path: '~', command: 'opencode' }] }));
-  const s = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: { ...process.env, PADDOCK_DATA: old, PADDOCK_PORT: PORT + 6, PADDOCK_HOST: '127.0.0.1' } });
+  const s = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: { ...process.env, PADDOCK_DATA: old, PADDOCK_PORT: PORT + 6, PADDOCK_HTTPS_PORT: '0', PADDOCK_HOST: '127.0.0.1' } });
   await until(async () => { try { return (await fetch(`http://127.0.0.1:${PORT + 6}/health`)).ok; } catch { return false; } }, 'start');
   s.kill();
   const n = JSON.parse(fs.readFileSync(path.join(old, 'state.json')));
@@ -588,7 +616,7 @@ test('settings from before agents are carried over', async () => {
     projects: [{ id: 'p1', name: 'home', device: 'here', path: '~', command: 'codex' }, { id: 'p2', name: 'x', device: 'here', path: '/', command: 'htop -d 5' }],
     tabs: [{ id: 'aaaaaaaaaa', project: 'p1', name: 'home', device: 'here', path: '~', command: 'codex' }, { id: 'bbbbbbbbbb', project: 'home:here:claude', name: 'Claude', device: 'here', path: '~', command: 'claude' }],
   }));
-  const s = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: { ...process.env, PADDOCK_DATA: old, PADDOCK_PORT: PORT + 5, PADDOCK_HOST: '127.0.0.1' } });
+  const s = spawn(process.execPath, ['server.js'], { cwd: __dirname, env: { ...process.env, PADDOCK_DATA: old, PADDOCK_PORT: PORT + 5, PADDOCK_HTTPS_PORT: '0', PADDOCK_HOST: '127.0.0.1' } });
   await until(async () => { try { return (await fetch(`http://127.0.0.1:${PORT + 5}/health`)).ok; } catch { return false; } }, 'start');
   s.kill();
   const n = JSON.parse(fs.readFileSync(path.join(old, 'state.json')));

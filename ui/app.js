@@ -83,20 +83,26 @@ const drawApp = () => { drawInstall(); $('add').title = appHint('New tab', 'T') 
 drawApp(); isApp.addEventListener('change', drawApp);
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); offer = e; drawInstall(); });
 addEventListener('appinstalled', () => { offer = null; $('install').hidden = true; });
-$('install').onclick = () => {
+$('install').onclick = async () => {
   hideDrawer();
   if (offer) { offer.prompt(); offer = null; return; } // an offer works once; the browser sends a new one if it was declined
   $('installHow').textContent = /iPhone|iPad|Macintosh/.test(navigator.userAgent) && /^((?!Chrome|Chromium|CriOS|Firefox|Edg).)*$/.test(navigator.userAgent)
     ? (touch ? 'Press Share in Safari, then Add to Home Screen.' : 'In Safari, choose File, then Add to Dock.')
     : isSecureContext ? "Open the browser's menu and choose Install app or Add to Home screen. If it isn't there, Paddock may already be installed, or this browser can't install apps."
     : `This address (${location.host}) isn't secure, so the browser won't install Paddock as an app. It needs an https:// address.`;
-  $('installer').showModal();
+  $('installCert').hidden = true; $('installer').showModal();
+  try { $('installCert').hidden = !(await (await fetch('/api/signin')).json()).ownCert; } catch { /* offline */ }
 };
 $('installClose').onclick = () => $('installer').close();
 
 const keysShown = () => !$('app').classList.contains('nokeys');
 const showKeys = (on) => $('app').classList.toggle('nokeys', !on);
 if (touch) showKeys(false); // a tap on the terminal brings them
+// On a phone the terminal keeps the focus while the keyboard is closed, with no keyboard asked for, so a dictation app can still type or paste into it.
+function keyboard(t, on) {
+  t.textarea.inputMode = on ? '' : 'none';
+  t.blur(); t.focus(); // the phone looks at inputmode only as the focus arrives
+}
 
 /** Put text on the clipboard. Browsers offer the modern way on secure addresses only. */
 async function copyText(text) {
@@ -172,10 +178,10 @@ class Pane {
   tapForKeys() {
     let shown = false; // before this tap
     this.host.addEventListener('touchstart', () => { shown = keysShown(); }, { capture: true, passive: true });
-    this.term.textarea.addEventListener('focus', () => showKeys(true));
+    this.term.textarea.addEventListener('focus', () => { if (this.term.textarea.inputMode !== 'none') showKeys(true); });
     this.host.addEventListener('click', () => { // only a real tap gets here, not a drag or a pinch
       if (this.onLink) return; // it opened a web address: the keyboard stays as it was
-      if (shown) this.term.blur(); else this.term.focus();
+      keyboard(this.term, !shown);
       showKeys(!shown);
     });
   }
@@ -303,8 +309,15 @@ class Pane {
   }
 
   async addFiles(files) {
-    for (const [i, f] of files.entries()) {
+    let sent = 0;
+    for (const [i, file] of files.entries()) {
       if (!this.ready) return this.hint('This tab is not connected.', 5000);
+      let f = file;
+      if (painter.editable(f)) { // drawn on, highlighted or cropped first
+        f = await painter.edit(f, files.length > 1 ? `Image ${i + 1} of ${files.length}` : 'Edit image', files.length > 1);
+        if (!f) continue;
+        if (!this.ready) return this.hint('This tab is not connected.', 5000);
+      }
       this.hint(`Adding ${f.type.startsWith('image/') ? 'image' : f.name}${files.length > 1 ? ` ${i + 1} of ${files.length}` : ''}…`);
       try {
         let r;
@@ -312,7 +325,7 @@ class Pane {
         catch { throw new Error(`Couldn't send ${f.name}.`); }
         const data = await r.json();
         if (!r.ok) throw new Error(data.error);
-        if (i) this.term.paste(' ');
+        if (sent++) this.term.paste(' ');
         this.term.paste(data.path);
       } catch (e) { return this.hint(e.message, 6000); }
     }
@@ -749,10 +762,10 @@ async function agentsOf(deviceId) {
 }
 const hideCtx = () => { $('ctx').hidden = true; };
 /** A row of the menu: it opens a new tab with agent `a` in `place`. */
-function ctxRow(place, a, text, note) {
+function ctxRow(place, a, text, note, after = active) {
   return el('div', { className: 'project' }, glyph(a), el('button', { className: 'open', role: 'menuitem', onclick: async () => {
     hideCtx(); hideDrawer();
-    try { await openTab(place, a); panes.get(active)?.term.focus(); } catch (e) { await ask("Couldn't open a new chat", e.message, 'OK'); }
+    try { await openTab(place, a, false, after); panes.get(active)?.term.focus(); } catch (e) { await ask("Couldn't open a new chat", e.message, 'OK'); }
   } }, text, ...(note ? [el('span', { textContent: note })] : [])));
 }
 function showCtx(e, label, rows) {
@@ -766,11 +779,11 @@ const focusCtx = () => { if (!touch) $('ctx').querySelector('.open')?.focus(); }
 const fill = (rows) => { if ($('ctx').hidden) return; const at = $('ctx').getBoundingClientRect(); $('ctx').replaceChildren(...rows); $('ctx').style.top = `${Math.max(6, Math.min(at.top, innerHeight - $('ctx').offsetHeight - 6))}px`; };
 async function tabMenu(e, t) {
   const me = { id: t.agent, command: t.command };
-  const head = [ctxRow(t.place, me, 'New chat', t.agentName || ''), el('hr'), el('p', { textContent: 'New chat with' })];
+  const head = [ctxRow(t.place, me, 'New chat', t.agentName || '', t.id), el('hr'), el('p', { textContent: 'New chat with' })];
   showCtx(e, `${t.name} menu`, [...head, el('p', { textContent: `Looking for agents on ${deviceName(t.device)}…` })]);
   let list; try { list = await agentsOf(t.device); } catch (err) { return fill([...head, el('p', { textContent: err.message })]); }
   const others = list.filter((a) => a.id !== t.agent);
-  fill([...head, ...(others.length ? others.map((a) => ctxRow(t.place, a, a.name)) : [el('p', { textContent: 'No other agents' })])]);
+  fill([...head, ...(others.length ? others.map((a) => ctxRow(t.place, a, a.name, '', t.id)) : [el('p', { textContent: 'No other agents' })])]);
   focusCtx();
 }
 async function projectMenu(e, p) {
@@ -1140,15 +1153,17 @@ function drawWork() {
     light(x, id, !!busy, state.tabs.some((t) => asking.has(t.id) && t.place === id));
   }
 }
+let asked = false; // a question still on its way is not asked again
 async function askWork() {
-  if (document.hidden || !state.tabs.length) return;
+  if (document.hidden || !state.tabs.length || asked) return;
+  asked = true;
   try {
     const now = await api('GET', 'working'); work = new Set(now.tabs); asking = new Set(now.asks);
     if (setOrder(now.recent)) drawTree(state.tabs.find((t) => t.id === active));
     drawWork();
-  } catch { /* the next one will do */ }
+  } catch { /* the next one will do */ } finally { asked = false; }
 }
-if (!POP) { setInterval(askWork, 2000); document.addEventListener('visibilitychange', askWork); }
+if (!POP) { setInterval(askWork, 700); document.addEventListener('visibilitychange', askWork); }
 
 /** The button with the number of open tabs, and the list it opens. */
 function drawAll(now) {
@@ -1197,7 +1212,7 @@ function show(id) {
   const t = inWindows() && state.tabs.find((x) => x.id === id);
   if (t) { popOut(t); return; }
   const p = panes.get(id);
-  if (p) { p.resize(); p.front(); if (!touch || keysShown()) p.term.focus(); } // on a phone, don't open the keyboard just to look at a tab
+  if (p) { p.resize(); p.front(); if (touch) keyboard(p.term, keysShown()); else p.term.focus(); } // on a phone, don't open the keyboard just to look at a tab
 }
 
 let loading = 0;
@@ -1346,6 +1361,11 @@ $('find').oninput = () => {
   const best = (!q || byHand) && list.find(isChosen) || from.find((p) => p.device === startDevice) || from[0];
   pickPlace(best.device, best.id);
 };
+/** New tab keeps the height of the tallest device or project it has shown, so moving through them doesn't make it jump. */
+let menuTall = 0;
+const steadyMenu = () => { const m = $('menu'); if (!m.open) return; m.style.height = ''; menuTall = Math.max(menuTall, m.offsetHeight); m.style.height = `${menuTall}px`; };
+const menuSizes = new ResizeObserver(steadyMenu);
+for (const id of ['devices', 'deviceNote', 'places', 'placeNote', 'projects', 'menuErr']) menuSizes.observe($(id));
 $('menu').addEventListener('keydown', (e) => {
   if (touch || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
   const typing = e.target === $('find'); const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
@@ -1416,14 +1436,15 @@ function goTo(t) {
   else if (here) panes.get(t.id)?.hint('You are already in this tab', 2500);
 }
 /** A new session, or with `resume` the last one: its open tab, else the agent's last conversation in that folder. */
-async function openTab(place, a, resume = false) {
+/** A new tab goes right after `after`, the tab you were on, not at the end. */
+async function openTab(place, a, resume = false, after = active) {
   if (resume) {
     await load(); // it may have been closed on another device
     const last = lastTab(place, a);
     if (last) return goTo(last);
   }
   const size = panes.get(active)?.term || { cols: 120, rows: 32 };
-  const t = await api('POST', 'tabs', { place, agent: a.id, cols: size.cols, rows: size.rows, continue: resume });
+  const t = await api('POST', 'tabs', { place, agent: a.id, cols: size.cols, rows: size.rows, continue: resume, after });
   active = t.id; await load(); show(t.id);
 }
 async function openAgent(place, a, btn, resume) {
@@ -1500,9 +1521,8 @@ async function viewFile(path, file, device) {
   const kind = file.type.split('/')[0]; const pdf = file.type === 'application/pdf'; const name = path.split('/').pop();
   let show;
   if (kind === 'image') {
-    show = el('img', { src: viewing, alt: name });
-    show.onclick = () => show.toggleAttribute('data-full'); // its real size, to scroll around in
-    show.onerror = () => show.replaceWith(el('p', { textContent: "This picture can't be shown here. You can download it." }));
+    show = el('img', { src: viewing, alt: name, draggable: false });
+    show.onerror = () => { $('viewBody').classList.remove('zoom'); $('viewer').classList.remove('pic'); show.replaceWith(el('p', { textContent: "This picture can't be shown here. You can download it." })); };
   } else if (kind === 'video' || kind === 'audio') show = el(kind, { src: viewing, controls: true, autoplay: kind === 'video', muted: kind === 'video', playsInline: true });
   else if (kind === 'text') {
     const text = await file.slice(0, 1e6).text();
@@ -1510,12 +1530,54 @@ async function viewFile(path, file, device) {
     if (file.size > 1e6) show.append('\n\nThis is the first 1 MB. Download the file for the rest.');
   } else show = el('p', { textContent: pdf ? 'Open the PDF in its own window to read it.' : "This kind of file can't be shown here. You can download it." });
   $('viewName').textContent = name; $('viewWhere').textContent = `${deviceName(device)} · ${path.slice(0, -name.length - 1) || '/'} · ${size(file.size)}`;
+  zoom.off(); if (kind === 'image') zoom.on(show);
+  $('viewBody').classList.toggle('zoom', kind === 'image'); $('viewer').classList.toggle('pic', kind === 'image');
   $('viewBody').replaceChildren(show); $('viewOpen').hidden = !pdf; $('viewOpen').href = $('viewSave').href = viewing; $('viewSave').download = name;
   if (!$('viewer').open) $('viewer').showModal();
   $('viewBody').scrollTop = 0; $('viewClose').focus({ preventScroll: true });
 }
+// A picture zooms with two fingers, the wheel, or a double tap, and moves with one finger or the mouse once it is bigger.
+const zoom = (() => {
+  let img = null; let s = 1; let x = 0; let y = 0; const fingers = new Map(); let pinch = null; let tap = 0; let kind = '';
+  const stage = $('viewBody');
+  const draw = () => {
+    const w = img.offsetWidth * s; const h = img.offsetHeight * s;
+    const mx = Math.max(0, (w - stage.clientWidth) / 2); const my = Math.max(0, (h - stage.clientHeight) / 2);
+    x = Math.min(mx, Math.max(-mx, x)); y = Math.min(my, Math.max(-my, y));
+    img.style.transform = s === 1 ? '' : `translate(${x}px, ${y}px) scale(${s})`;
+    stage.classList.toggle('in', s > 1);
+  };
+  const to = (next, px, py) => { // keeps the point under (px, py) where it is
+    next = Math.min(8, Math.max(1, next));
+    const r = img.getBoundingClientRect(); const cx = r.left + r.width / 2; const cy = r.top + r.height / 2; // its centre on screen, as it is now
+    x += (px - cx) * (1 - next / s); y += (py - cy) * (1 - next / s); s = next;
+    if (s === 1) x = y = 0;
+    draw();
+  };
+  stage.addEventListener('wheel', (e) => { if (!img) return; e.preventDefault(); to(s * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0025)), e.clientX, e.clientY); }, { passive: false });
+  stage.addEventListener('dblclick', (e) => { if (img && kind !== 'touch') to(s > 1 ? 1 : 2.5, e.clientX, e.clientY); });
+  stage.addEventListener('pointerdown', (e) => {
+    kind = e.pointerType; if (!img || e.button > 0) return;
+    stage.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (fingers.size === 2) { const [a, b] = [...fingers.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s }; }
+    if (e.pointerType === 'touch' && fingers.size === 1) { const now = performance.now(); if (now - tap < 300) { to(s > 1 ? 1 : 2.5, e.clientX, e.clientY); tap = 0; } else tap = now; }
+  });
+  stage.addEventListener('pointermove', (e) => {
+    const was = fingers.get(e.pointerId); if (!img || !was) return;
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (fingers.size === 2 && pinch) {
+      const [a, b] = [...fingers.values()];
+      to(pinch.s * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      x += (e.clientX - was[0]) / 2; y += (e.clientY - was[1]) / 2; draw(); // the two fingers moving together move it too
+    } else if (fingers.size === 1 && s > 1) { x += e.clientX - was[0]; y += e.clientY - was[1]; draw(); }
+  });
+  const up = (e) => { fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null; };
+  stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+  addEventListener('resize', () => img && draw());
+  return { on(i) { img = i; s = 1; x = y = 0; fingers.clear(); pinch = null; }, off() { img = null; s = 1; stage.classList.remove('in'); }, get zoomed() { return !!img && (s > 1 || fingers.size > 0); } };
+})();
 $('viewClose').onclick = () => $('viewer').close();
-$('viewer').addEventListener('close', () => { $('viewBody').replaceChildren(); URL.revokeObjectURL(viewing); viewing = ''; });
+$('viewer').addEventListener('close', () => { zoom.off(); $('viewBody').replaceChildren(); URL.revokeObjectURL(viewing); viewing = ''; });
 
 // On a phone the dialogs are sheets: tap outside to close, or drag one down from anywhere. What is scrolled inside goes back to its top first.
 for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('viewer'), $('ask')]) {
@@ -1542,7 +1604,7 @@ for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher')
   d.addEventListener('touchstart', (e) => {
     if (g?.on) return end(false); // a second finger
     g = null;
-    if (narrow.matches && e.touches.length === 1 && e.target !== d) start(e.touches[0].clientX, e.touches[0].clientY);
+    if (narrow.matches && e.touches.length === 1 && e.target !== d && !(d === $('viewer') && $('viewBody').contains(e.target) && $('viewBody').classList.contains('zoom'))) start(e.touches[0].clientX, e.touches[0].clientY);
   }, { passive: true });
   d.addEventListener('touchmove', (e) => {
     if (!g) return;
@@ -1691,13 +1753,13 @@ $('editPlace').onclick = () => edit(state.projects.find((p) => p.id === placeId)
 $('removeDevice').onclick = () => removeDevice(state.devices.find((d) => d.id === homeDevice));
 $('newSide').onclick = () => edit(null, true);
 $('add').onclick = openMenu;
-for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('viewer')]) d.addEventListener('close', () => { if (!document.querySelector('dialog[open]') && !touch) panes.get(active)?.term.focus(); });
+for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('viewer')]) d.addEventListener('close', () => { const t = panes.get(active)?.term; if (!t || document.querySelector('dialog[open]')) return; if (touch) keyboard(t, false); else t.focus(); });
 
 // ---------- the keys a phone keyboard doesn't have, right above it
 const CURSOR = { Up: 'A', Down: 'B', Right: 'C', Left: 'D', End: 'F', Home: 'H' };
 // The layout is JuiceSSH's: two rows, with / | - sharing the width of two keys. 'empty' is a place the user keeps free.
 const KEYS = [
-  ['ESC', '\x1b', 'Escape'], ['/'], ['|'], ['-'], ['HOME', 'Home'], ['↑', 'Up'], ['END', 'End'], ['PGUP', '\x1b[5~', 'Page up'], ['', 'empty'], ['FN', 'fn', 'More keys'],
+  ['ESC', '\x1b', 'Escape'], ['/'], ['|'], ['-'], ['HOME', 'Home'], ['↑', 'Up'], ['END', 'End'], ['PGUP', '\x1b[5~', 'Page up'], ['📎', 'attach', 'Add a photo or file'], ['FN', 'fn', 'More keys'],
   ['TAB', '\t', 'Tab'], ['CTRL', 'ctrl', 'Control'], ['ALT', 'alt', 'Alt'], ['←', 'Left'], ['↓', 'Down'], ['→', 'Right'], ['PGDN', '\x1b[6~', 'Page down'], ['⏎', '\r', 'Enter'], ['⌨', 'keyboard', 'Show or hide the keyboard'],
 ];
 // Shown by FN, in one row that scrolls sideways: what AI tools use first, then F1 to F12.
@@ -1716,8 +1778,7 @@ function toggleKeyboard() {
   const t = panes.get(active)?.term;
   if (!t) return;
   const open = (window.visualViewport?.height ?? innerHeight) < tallest - 120;
-  t.blur(); // also needed before opening: the terminal may still have focus after the keyboard was dismissed
-  if (!open) t.focus();
+  keyboard(t, !open); // blurred first, also when opening: the terminal may still have focus after the keyboard was dismissed
 }
 const ARROWS = { Up: 'M12 19V5M5.5 11.500L12 5l6.500 6.500', Down: 'M12 5v14M5.500 12.500L12 19l6.500-6.500', Left: 'M19 12H5M11.500 5.500L5 12l6.500 6.500', Right: 'M5 12h14M12.500 5.500L19 12l-6.500 6.500' };
 function release() { held.ctrl = held.alt = false; drawHeld(); }
@@ -1730,6 +1791,11 @@ function press(code) {
   p.send(mod > 1 ? `\x1b[1;${mod}${CURSOR[code]}` : (p.term.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[') + CURSOR[code]);
   release();
 }
+// The phone's own picker, for photos and files: they go where a dropped file goes.
+const CLIP = '<svg viewBox="0 0 24 24"><path d="M20 11.500l-8 8a5 5 0 0 1-7-7l8.500-8.500a3.300 3.300 0 0 1 4.700 4.700L9.700 17.200a1.700 1.700 0 0 1-2.400-2.400L15 7.100"/></svg>';
+const picker = el('input', { type: 'file', multiple: true, hidden: true });
+picker.onchange = () => { const files = [...picker.files]; picker.value = ''; if (files.length) panes.get(active)?.addFiles(files); };
+document.body.append(picker);
 const moreRow = el('div', { id: 'moreKeys' });
 $('keys').append(moreRow);
 for (const [label, code = label, name] of [...MORE_KEYS, ...KEYS]) {
@@ -1743,6 +1809,7 @@ for (const [label, code = label, name] of [...MORE_KEYS, ...KEYS]) {
   if (code === 'fn') { b.id = 'fn'; b.onclick = () => { showMore(moreRow.hidden); localStorage.setItem('moreKeys', moreRow.hidden ? '0' : '1'); }; }
   else if (code === 'smaller' || code === 'larger') b.onclick = () => setFont(fontSize + (code === 'larger' ? 1 : -1));
   else if (code === 'keyboard') { b.innerHTML = KEYBOARD; b.onclick = toggleKeyboard; }
+  else if (code === 'attach') { b.className = 'slim'; b.innerHTML = CLIP; b.onclick = () => panes.get(active) && picker.click(); }
   else if (code in held) { b.id = `key-${code}`; b.ariaPressed = 'false'; b.onclick = () => { held[code] = !held[code]; drawHeld(); }; }
   else {
     let timer = null; let repeated = false;
@@ -1755,6 +1822,15 @@ for (const [label, code = label, name] of [...MORE_KEYS, ...KEYS]) {
   }
   (MORE_KEYS.some((k) => k[0] === label) ? moreRow : $('keys')).append(b);
 }
+// A tap on these keys leaves the phone's keyboard as it was: the tap ends here, so the phone never moves the focus, and the key is pressed by hand.
+// A swipe along the FN row still scrolls it: by then the touch can't be cancelled.
+$('keys').addEventListener('touchend', (e) => { const b = e.target.closest('button'); if (!b || !e.cancelable) return; e.preventDefault(); b.click(); });
+// Each key lights up as the finger lands, and stays lit a moment, so even a quick tap is seen.
+let lit = null; let litX = 0;
+const unlight = (b) => { const at = b.dataset.down; setTimeout(() => { if (b.dataset.down === at) b.classList.remove('down'); }, Math.max(0, 140 - (performance.now() - at))); };
+$('keys').addEventListener('touchstart', (e) => { const b = e.target.closest('button'); if (!b) return; lit = b; litX = e.touches[0].clientX; b.dataset.down = performance.now(); b.classList.add('down'); }, { passive: true });
+for (const t of ['touchend', 'touchcancel']) $('keys').addEventListener(t, () => { if (lit) unlight(lit); lit = null; }, { passive: true });
+$('keys').addEventListener('touchmove', (e) => { if (lit && lit.closest('#moreKeys') && Math.abs(e.touches[0].clientX - litX) > 8) { unlight(lit); lit = null; } }, { passive: true }); // a swipe along the FN row is no press
 function showMore(on) { moreRow.hidden = !on; $('fn').ariaExpanded = String(on); }
 showMore(localStorage.getItem('moreKeys') === '1');
 // Safari doesn't shrink the page for the keyboard, which would hide the keys behind it.
