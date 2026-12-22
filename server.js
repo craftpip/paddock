@@ -50,6 +50,7 @@ if (!state.agents) { // before 2026-12-21 a project carried its own command
 state.closed ||= []; // the last tabs the user closed
 state.homes ||= {}; // when something last happened in a device's home folder, which is no project
 state.mail ||= []; // messages between agents that aren't delivered yet
+state.past ||= []; // closed child tabs with their conversation: a message from their parent continues them
 state.devices ||= []; // added in the page: containers and other computers
 const inBoxes = state.agents.filter((x) => x.container); // before container devices, these were listed on the device around them
 if (inBoxes.length) fs.copyFileSync(STATE, STATE + '.before-containers');
@@ -217,7 +218,7 @@ async function withPrompt(d, tab, command, prompt) {
   const r = await dev.putFile(d, { name: `${tab.id}-prompt.txt`, data: Buffer.from(prompt), user: tab.user }, DATA);
   if (r.offline) throw explain(r, d);
   if (r.code !== 0 || !r.path) throw new Fail(502, `Couldn't save the prompt on ${d.name}.`);
-  return `${command}${firstPrompt(command)}"$(cat ${dev.q(r.path)})"`;
+  return `${command}${firstPrompt(command) || firstPrompt(tab.command)}"$(cat ${dev.q(r.path)})"`; // a fork starts with more than its usual command
 }
 
 function tabName(base) {
@@ -240,14 +241,18 @@ async function start(tab, size, prompt, resume) {
   if (r.code !== 0) throw explain(r, d, tab.path);
 }
 
-/** Open a tab: { tab, prompted }. Only /mcp gives a folder, a name and a prompt; `prompted` says if the agent got that along. */
-async function openTab(place, agent, size, { folder, name, prompt, mcp, after } = {}) {
+/** Whether tab t was opened by the agent in tab id, or by one of its children. */
+const under = (t, id) => { for (let x = t, n = 0; x?.parent && n < 50; x = state.tabs.find((y) => y.id === x.parent), n++) if (x.parent === id) return true; return false; };
+/** Open a tab: { tab, prompted }. Only /mcp gives a folder, a name, a prompt, the agent's tab it is a child of, and a first command (a fork's);
+ *  `prompted` says if the agent got the prompt along. */
+async function openTab(place, agent, size, { folder, name, prompt, mcp, after, parent, first } = {}) {
   const bad = folder && (folder.length > 500 ? 'That folder is too long.' : badPath(folder));
   if (bad) throw new Fail(400, bad);
   const base = name || place.name || agent.name;
-  const tab = { id: newId(), place: place.id, agent: agent.id, name: base, device: place.device, path: folder || place.path, command: agent.command, ...(mcp && { mcp }) };
+  const tab = { id: newId(), place: place.id, agent: agent.id, name: base, device: place.device, path: folder || place.path, command: agent.command, ...(mcp && { mcp }), ...(parent && { parent }) };
   const prompted = !!prompt && !!firstPrompt(agent.command);
-  await start(tab, size, prompted && prompt);
+  await start(tab, size, prompted && prompt, first);
+  if (parent) after = state.tabs.findLast((t) => t.id === parent || under(t, parent))?.id; // a child goes after its parent and the children it has
   tab.name = tabName(base);
   const at = after ? state.tabs.findIndex((t) => t.id === after) : -1; // right after the tab it was opened from, or last
   state.tabs.splice(at < 0 ? state.tabs.length : at + 1, 0, tab);
@@ -258,14 +263,17 @@ async function openTab(place, agent, size, { folder, name, prompt, mcp, after } 
 }
 async function closeTab(tab) {
   const d = device(tab.device);
+  const talk = d && !d.container && /^(?:\S*\/)?claude(?:\s|$)/.test(tab.command) && (!tab.mcp || tab.parent) ? await dev.conversation(d, `t-${tab.id}`, DATA) : '';
   if (!tab.mcp) { // can be opened again
-    const talk = d && !d.container && /^(?:\S*\/)?claude(?:\s|$)/.test(tab.command) ? await dev.conversation(d, `t-${tab.id}`, DATA) : '';
     if (state.tabs.includes(tab)) state.closed = [...state.closed, { tab, talk, at: state.tabs.indexOf(tab) }].slice(-10);
+  } else if (tab.parent && /^[0-9a-f]{8}-/.test(talk) && state.tabs.includes(tab)) { // a child: finished, not gone, as Claude's subagents are
+    state.past = [...state.past.filter((p) => p.tab.id !== tab.id), { tab, talk, at: Date.now() }].slice(-40);
   }
   if (d?.container) dev.killInContainer(d, { container: d.container, user: tab.user }, `t-${tab.id}`, DATA); // takes a few seconds; no need to wait
   if (d) await dev.kill(d, `t-${tab.id}`, DATA);
   state.tabs = state.tabs.filter((t) => t !== tab); state.mail = state.mail.filter((m) => m.to !== tab.id); save();
   for (const live of clients.get(tab.id) || []) live.close(4004, 'closed');
+  for (const child of state.tabs.filter((t) => t.parent === tab.id)) await closeTab(child).catch((e) => console.error(e)); // its children go with it, as subagents do
 }
 
 /** Open the tab that was closed last again, where it was: a new session, in which the agent goes on with its conversation. */
@@ -285,8 +293,28 @@ async function reopenTab(size) {
     throw e;
   }
   if (state.tabs.some((t) => t.name === tab.name)) tab.name = tabName(tab.name.replace(/ \d+$/, ''));
-  state.tabs.splice(last.at, 0, tab); save();
+  state.tabs.splice(last.at, 0, tab);
+  for (const p of state.past) if (p.tab.parent === was) p.tab.parent = tab.id; // its closed children are its own again
+  save();
   return tab;
+}
+
+/** A closed child again, with the same id, going on with its conversation: { tab, prompted }. */
+async function reviveTab(id, size, prompt) {
+  const i = state.past.findIndex((p) => p.tab.id === id);
+  if (i < 0) throw new Fail(404, 'That child tab is gone.');
+  const [last] = state.past.splice(i, 1); save(); // at once, so that two requests don't open it twice
+  const tab = { ...last.tab };
+  const prompted = !!prompt && !!firstPrompt(tab.command);
+  try { await start(tab, size, prompted && prompt, `${tab.command} --resume ${last.talk}`); } catch (e) {
+    if (e.extra?.offline) { state.past.push(last); save(); } // later, perhaps
+    throw e;
+  }
+  if (state.tabs.some((t) => t.name === tab.name)) tab.name = tabName(tab.name.replace(/ \d+$/, ''));
+  const after = state.tabs.findLastIndex((t) => t.id === tab.parent || under(t, tab.parent));
+  state.tabs.splice(after < 0 ? state.tabs.length : after + 1, 0, tab);
+  save();
+  return { tab, prompted };
 }
 
 const find = (list, id) => list.find((x) => x.id === id) || (() => { throw new Fail(404, 'That is already gone.'); })();
@@ -350,6 +378,11 @@ async function working() {
 async function api(method, parts, query, body) {
   if (method === 'GET' && parts[0] === 'working') return working();
   const [what, id, action] = parts;
+  if (method === 'GET' && what === 'tabs' && action === 'cwd') { // where its shell is now, for the file explorer
+    const tab = find(state.tabs, id); const d = device(tab.device);
+    const r = d && !d.container ? await dev.cwd(d, `t-${id}`, DATA) : { code: 1 };
+    return { device: tab.device, path: (r.code === 0 && r.out.trim()) || tab.path };
+  }
   if (method === 'POST' && action === 'move' && (what === 'tabs' || what === 'projects')) { // put it before another one, or last
     const item = find(state[what], id);
     const rest = state[what].filter((x) => x !== item);
@@ -358,8 +391,15 @@ async function api(method, parts, query, body) {
     state[what] = rest; save();
     return {};
   }
+  if (what === 'artifacts') { // pages agents made; the user looks at them and deletes them, only agents make them
+    try {
+      if (method === 'GET' && !id) return arts.list();
+      if (method === 'GET') return arts.meta(id);
+      if (method === 'DELETE') { arts.remove(id); return {}; }
+    } catch (e) { throw e instanceof arts.Refused ? new Fail(404, 'That artifact is gone.') : e; }
+  }
   if (method === 'GET' && what === 'state') {
-    return { recent: recent(), projects: state.projects.map(({ used, since, ...p }) => {
+    return { artifacts: arts.list(), recent: recent(), projects: state.projects.map(({ used, since, ...p }) => {
       const last = p.last && agentOrNull(p);
       return { ...p, resumes: !!last && !!resumeCommand(last.command) };
     }), tabs: state.tabs.map((t) => ({ ...mark(t), agentName: agentName(t) })), devices: allDevices().map((d) => {
@@ -399,7 +439,8 @@ async function api(method, parts, query, body) {
   if (what === 'tabs') {
     if (method === 'POST' && !id) {
       const place = placeOf(String(body.place));
-      return (await openTab(place, agentOn(place.device, String(body.agent)), body, { after: typeof body.after === 'string' ? body.after : undefined })).tab;
+      const folder = typeof body.folder === 'string' && body.folder ? body.folder : undefined; // from the file explorer
+      return (await openTab(place, agentOn(place.device, String(body.agent)), body, { folder, after: typeof body.after === 'string' ? body.after : undefined })).tab;
     }
     if (method === 'POST' && id === 'reopen') return reopenTab(body);
     const tab = find(state.tabs, id);
@@ -431,8 +472,10 @@ const FILES = {
   '/icons.js': [path.join(__dirname, 'ui/icons.js'), 'text/javascript; charset=utf-8'],
   '/links.js': [path.join(__dirname, 'ui/links.js'), 'text/javascript; charset=utf-8'],
   '/painter.js': [path.join(__dirname, 'ui/painter.js'), 'text/javascript; charset=utf-8'],
+  '/files.js': [path.join(__dirname, 'ui/files.js'), 'text/javascript; charset=utf-8'],
   '/app.js': [path.join(__dirname, 'ui/app.js'), 'text/javascript; charset=utf-8'],
   '/manifest.json': [path.join(__dirname, 'ui/manifest.json'), 'application/manifest+json'],
+  '/sw.js': [path.join(__dirname, 'ui/sw.js'), 'text/javascript'],
   '/icon-192.png': [path.join(__dirname, 'ui/icon-192.png'), 'image/png'],
   '/icon-512.png': [path.join(__dirname, 'ui/icon-512.png'), 'image/png'],
   '/icon-full.png': [path.join(__dirname, 'ui/icon-full.png'), 'image/png'],
@@ -490,12 +533,85 @@ async function showFile(id, names) {
   const r = await dev.getFile(d, `t-${id}`, { names, dir: tab.path, user: tab.user, max: MAX_FILE }, DATA);
   const name = names[0].split('/').pop() || names[0];
   if (r.offline) throw explain(r, d);
-  if (r.code === 50) throw new Fail(400, `${name} is a folder.`);
+  if (r.code === 50) return [{ folder: r.out.toString().trim().split('\n').pop() }, 'application/json', { 'X-Folder': '1', 'Cache-Control': 'no-store' }]; // shown in Files
   if (r.code === 51) throw new Fail(403, `${name} can't be read by the user Paddock signs in as.`);
   if (r.code !== 0 || !r.path) throw new Fail(404, `${name} isn't on ${d.name}.`);
   if (r.size > MAX_FILE) throw new Fail(413, `${name} is larger than 32 MB.`);
   const type = TYPES[/\.(\w+)$/.exec(r.path)?.[1].toLowerCase()] || (r.data.subarray(0, 8000).includes(0) ? 'application/octet-stream' : 'text/plain; charset=utf-8');
   return [r.data, type, { 'X-Path': encodeURIComponent(r.path), 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; sandbox; frame-ancestors 'none'", 'Cross-Origin-Resource-Policy': 'same-origin' }];
+}
+
+// ---------- the file explorer: a device's folders, to look at, download, upload, move, rename, make and delete. As the user, the same as their shell.
+const goodPath = (p) => typeof p === 'string' && p.length > 0 && p.length <= 4096 && !/[\x00-\x1f\x7f]/.test(p) && (p[0] === '/' || p === '~' || p.startsWith('~/'));
+const goodName = (n) => typeof n === 'string' && n.length > 0 && n.length <= 255 && !/[/\x00-\x1f\x7f]/.test(n) && n !== '.' && n !== '..';
+async function files(req, res, send, id, op, url) {
+  const d = device(id);
+  if (!d) throw new Fail(404, 'That device is no longer in Paddock.');
+  // In a container, as the user of the tab it was opened from (the agent's own), or else the container's own user.
+  const from = url.searchParams.get('tab'); const tab = from && state.tabs.find((t) => t.id === from && t.device === d.id);
+  const user = d.container ? tab?.user : undefined;
+  if (req.method !== 'GET' && !auth.sameOrigin(req)) throw new Fail(403, 'Cross-site request refused.');
+  const arg = (k) => { const v = url.searchParams.get(k); if (!goodPath(v)) throw new Fail(400, 'That is not a path.'); return v; };
+  const short = (p) => p.split('/').filter(Boolean).pop() || p;
+  if (op === 'list' && req.method === 'GET') {
+    const p = url.searchParams.get('path') || '~'; if (!goodPath(p)) throw new Fail(400, 'That is not a path.');
+    const r = await dev.listDir(d, p, user, DATA);
+    if (r.offline) throw explain(r, d);
+    if (r.code === 41) throw new Fail(404, `${p} isn't a folder on ${d.name}.`);
+    if (r.code === 51) throw new Fail(403, `${short(p)} can't be opened by the user Paddock signs in as.`);
+    if (d.container && (r.code === 125 || r.code === 126)) throw new Fail(502, `The container ${d.container} isn't running.`);
+    if (r.code) throw new Fail(502, `Couldn't read ${p} on ${d.name}.`);
+    return send(200, { device: d.id, at: r.at, home: r.home, entries: r.entries });
+  }
+  if (op === 'raw' && req.method === 'GET') { // as it comes: any size, and a folder as a .tar.gz
+    const p = arg('path'); const child = dev.readPath(d, p, user, DATA); const out = child.stdout;
+    const ended = new Promise((r) => child.on('close', (code) => r(code)));
+    req.on('close', () => child.kill());
+    const first = await new Promise((resolve) => {
+      let buf = Buffer.alloc(0);
+      const done = (v) => { out.off('data', onData); out.off('end', onEnd); out.pause(); resolve(v); };
+      const onData = (c) => { buf = Buffer.concat([buf, c]); const i = buf.indexOf(10); if (i >= 0) done({ line: buf.subarray(0, i).toString(), rest: buf.subarray(i + 1) }); else if (buf.length > 100) done(null); };
+      const onEnd = () => done(null);
+      out.on('data', onData); out.on('end', onEnd);
+    });
+    if (!first) {
+      const code = await ended;
+      if (code === 255) throw explain({ offline: true }, d);
+      if (code === 51) throw new Fail(403, `${short(p)} can't be read by the user Paddock signs in as.`);
+      throw new Fail(404, `${short(p)} isn't on ${d.name}.`);
+    }
+    const folder = first.line === 'dir'; const size = folder ? undefined : Number(first.line.split(' ')[1]);
+    const name = folder ? `${short(p)}.tar.gz` : short(p);
+    const type = folder ? 'application/gzip' : TYPES[/\.(\w+)$/.exec(name)?.[1].toLowerCase()] || (first.rest.subarray(0, 8000).includes(0) ? 'application/octet-stream' : 'text/plain; charset=utf-8');
+    res.writeHead(200, { ...HEADERS, 'Content-Type': type, ...(Number.isFinite(size) && { 'Content-Length': size }), 'Cache-Control': 'no-store',
+      'Content-Disposition': `${url.searchParams.get('download') ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+      'Content-Security-Policy': "default-src 'none'; sandbox; frame-ancestors 'none'", 'Cross-Origin-Resource-Policy': 'same-origin' });
+    res.write(first.rest); out.pipe(res); out.resume();
+    return;
+  }
+  if (req.method !== 'POST') throw new Fail(405, 'Use POST.');
+  if (op === 'upload') {
+    const dir = arg('dir'); const name = url.searchParams.get('name');
+    if (!goodName(name)) throw new Fail(400, 'That is not a file name.');
+    const data = await readFile(req);
+    const r = await dev.saveIn(d, dir, name, data, user, DATA);
+    if (r.offline) throw explain(r, d);
+    if (r.code === 41) throw new Fail(404, `${short(dir)} isn't a folder on ${d.name}.`);
+    if (r.code) throw new Fail(502, `Couldn't save ${name} in ${short(dir)}.`);
+    return send(200, { name: r.out });
+  }
+  const body = (await readBody(req)) || {};
+  const paths = (list) => { if (!Array.isArray(list) || !list.length || list.length > 200 || !list.every(goodPath)) throw new Fail(400, 'Those are not paths.'); return list; };
+  let r;
+  if (op === 'move') { if (!goodPath(body.to)) throw new Fail(400, 'That is not a folder.'); r = await dev.fileOp(d, 'move', [body.to, ...paths(body.paths)], user, DATA); }
+  if (op === 'rename') { if (!goodPath(body.path) || !goodName(body.name)) throw new Fail(400, 'That name has a / in it, or is empty.'); r = await dev.fileOp(d, 'rename', [body.path, body.name], user, DATA); }
+  if (op === 'mkdir') { if (!goodPath(body.dir) || !goodName(body.name)) throw new Fail(400, 'That name has a / in it, or is empty.'); r = await dev.fileOp(d, 'mkdir', [body.dir, body.name], user, DATA); }
+  if (op === 'remove') r = await dev.fileOp(d, 'remove', paths(body.paths), user, DATA);
+  if (r.offline) throw explain(r, d);
+  if (r.code === 41) throw new Fail(404, "That folder isn't there any more.");
+  if (r.code === 47) throw new Fail(409, `There is already something called ${body.name} there.`);
+  if (r.code) throw new Fail(502, r.err.split('\n').pop().replace(/^\S+: /, '') || 'That did not work.');
+  return send(200, { results: r.out.split('\n').filter(Boolean).map((l) => { const [how, ...n] = l.split('\t'); return { how, name: n.join('\t') }; }) });
 }
 
 function readBody(req) {
@@ -507,7 +623,8 @@ function readBody(req) {
   });
 }
 
-const mcp = require('./mcp')(MCP_KEY, { get state() { return state; }, save, touched, agentName, devices: allDevices, device, agentsOn, placeOf, openTab, closeTab, file: showFile, body: readFile, dev, DATA, Fail });
+const arts = require('./artifacts')(DATA);
+const mcp = require('./mcp')(MCP_KEY, { arts, get state() { return state; }, save, touched, agentName, devices: allDevices, device, agentsOn, placeOf, openTab, closeTab, reviveTab, file: showFile, body: readFile, dev, DATA, Fail });
 
 async function answer(req, res) {
   const send = (code, data, type = 'application/json', more = {}) => {
@@ -518,7 +635,6 @@ async function answer(req, res) {
     if (!auth.reachable(req)) return send(403, { error: 'Home network or VPN only.' });
     const url = new URL(req.url, 'http://paddock');
     if (url.pathname === '/health') return send(200, { ok: true });
-    if (url.pathname === '/paddock.crt' && tls.ca) return send(200, tls.ca, 'application/x-x509-ca-cert', { 'Content-Disposition': 'attachment; filename="paddock.crt"' }); // public; its key stays here
     const asked = (() => { try { return new URL(`http://${req.headers.host}`).hostname; } catch { return ''; } })();
     if (tls.on && asked && !req.socket.encrypted && req.method === 'GET' && (req.headers['sec-fetch-dest'] === 'document' || req.headers['upgrade-insecure-requests'] === '1') && !/^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(asked)) {
       return send(302, '', 'text/plain', { Location: `https://${asked}:${tls.port}${url.pathname}${url.search}` }); // pages open over https; scripts and agents keep http. Over http Chrome sends no Sec-Fetch headers, but asks for https this way
@@ -545,8 +661,11 @@ async function answer(req, res) {
       }
       if (url.pathname === '/logo.svg') return send(200, fs.readFileSync(FILES['/logo.svg'][0]), FILES['/logo.svg'][1]); // the sign-in page's icon
       if (url.pathname === '/themes.js') return send(200, fs.readFileSync(FILES['/themes.js'][0]), FILES['/themes.js'][1]);
+      if (url.pathname === '/sw.js') return send(200, fs.readFileSync(FILES['/sw.js'][0]), FILES['/sw.js'][1]); // empty: tells the sign-in page whether the certificate is trusted
       return known === null ? send(503, { error: "Knock can't be reached to check your sign-in." }) : send(401, { error: 'Sign in first.' });
     }
+    const fm = /^\/api\/files\/([\w-]{1,64})\/(list|raw|move|rename|mkdir|remove|upload)$/.exec(url.pathname);
+    if (fm) return await files(req, res, send, fm[1], fm[2], url);
     if (url.pathname.startsWith('/api/')) {
       if (req.method !== 'GET' && !auth.sameOrigin(req)) return send(403, { error: 'Cross-site request refused.' });
       const parts = url.pathname.slice(5).split('/');
@@ -556,6 +675,16 @@ async function answer(req, res) {
       if (req.method === 'POST' && url.pathname === '/api/signout') { await auth.signOut(req); return send(200, { ok: true }); }
       return send(200, await api(req.method, parts, url.searchParams, body));
     }
+    // An artifact's page runs anything an agent put in it, so it gets an origin of its own (sandbox): no cookie, no Paddock, no other page of it.
+    const art = /^\/artifacts\/([0-9a-f]{12})\/(v\d{1,6})$/.exec(url.pathname);
+    if (art) {
+      let page; try { page = arts.content(art[1], art[2]).html; } catch { return send(404, { error: 'Not found' }); }
+      return send(200, page, 'text/html; charset=utf-8', {
+        'Content-Security-Policy': "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'self'",
+        'X-Frame-Options': 'SAMEORIGIN', 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin',
+      });
+    }
+    if (url.pathname === '/paddock.crt' && tls.ca) return send(200, tls.ca, 'application/x-x509-ca-cert', { 'Content-Disposition': 'attachment; filename="paddock.crt"' }); // for the signed in only; its key never leaves here
     const f = FILES[url.pathname];
     if (!f) return send(404, { error: 'Not found' });
     send(200, url.pathname === '/' ? fs.readFileSync(f[0], 'utf8').replace('<html', `<html data-v="${VERSION}"`) : fs.readFileSync(f[0]), f[1]);
@@ -617,6 +746,7 @@ async function terminal(ws, req, id) {
         }
         if (f.type === 'history') sendHistory();
         if (f.type === 'front') toFront();
+        if (f.type === 'ping' && ws.readyState === 1) ws.send('\0\0' + JSON.stringify({ type: 'pong' })); // the page checks its connection is still there
       } catch { /* not ours */ }
     } else if (term && early !== null) early = (early + msg).slice(0, 1e6);
     else if (term) { front.set(id, ws); term.write(msg); }

@@ -116,8 +116,8 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 .project[data-work] .open span{color:var(--soft)}
 .item,.item>:not(.work){position:relative}
 .item[data-work]{color:var(--text)}
-:is(#tabList,#beside,.lift) .project,:is(#tabList,#beside,.lift) .project>:not(.work){position:relative}
-:is(#tabList,#beside,.lift) .project{margin-bottom:4px;border-radius:8px}
+:is(#tabList,#beside,#artList,.lift) .project,:is(#tabList,#beside,#artList,.lift) .project>:not(.work){position:relative}
+:is(#tabList,#beside,#artList,.lift) .project{margin-bottom:4px;border-radius:8px}
 .tab .pick,.tab .x{position:relative}
 .work::before,.work::after{content:"";position:absolute;inset:-70% -15%;background:radial-gradient(closest-side,color-mix(in srgb,var(--glow) 34%,transparent),transparent);will-change:translate;animation:glow var(--pace) ease-in-out var(--since) infinite alternate}
 .work::after{inset:-40% 10%;animation:glow2 var(--pace2) ease-in-out var(--since) infinite alternate}
@@ -125,6 +125,9 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 @keyframes glow2{from{translate:45% 30%}to{translate:-45% -10%}}
 .tab .glyph svg{width:16px;height:16px}
 .tab .pick{display:flex;align-items:center;gap:8px;min-width:0;height:100%;padding:0 4px 0 12px}
+/* A child tab, opened by the agent in the tab before it: a corner joins it to its parent. */
+.tab.child .pick::before,:is(#tabList,#beside) .child::before{content:"";flex:none;width:7px;height:8px;margin-right:-2px;border:solid var(--muted);border-width:0 0 1.5px 1.5px;border-bottom-left-radius:3px;translate:0 -3px}
+:is(#tabList,#beside) .project.child{margin-left:18px}:is(#tabList,#beside) .child::before{position:absolute;left:-12px;top:calc(50% - 8px)}
 /* Centred on its capital letters, whatever font the device has. The padding keeps room for p and g. */
 .tab .pick .name{padding:6px 0;text-box:trim-both cap alphabetic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The device's letters on the corner of a tab's icon; that corner is cut out of the icon, so nothing needs to cover it. */
@@ -153,6 +156,9 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 .split .pane[data-active] .head{background:color-mix(in srgb,var(--accent) 36%,var(--side));color:var(--text);font-weight:600}
 .pane .head .name,.pane .head .at{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pane .head .name{font-size:13px;font-weight:650}
+.pane .head .browse{position:relative;display:grid;flex:none;place-items:center;width:34px;height:100%;margin:0 -8px 0 auto;color:var(--muted)}.pane .head .browse::after{content:"";position:absolute;inset:-4px 0 -10px}
+.pane .head .browse svg{width:15px;height:15px}.pane .head .browse span{display:none}.pane .head .browse:active,.pane .head .browse.down{background:var(--held);color:var(--text);transition:none;border-radius:0}
+@media (max-width:700px),(pointer:coarse){.pane .head .browse{display:flex;gap:6px;width:auto;padding:0 10px;font-size:12px;font-weight:500;white-space:nowrap}.pane .head .browse span{display:inline}}@media (hover:hover){.pane .head .browse:hover{color:var(--text);background:var(--raise)}}.split .pane .head .browse{margin-right:0}
 .pane .head .at{flex:0 1000 auto;color:var(--muted);font-weight:400}
 .split .pane[data-active] .head .at{color:var(--soft)}
 .pane .head button{margin-left:auto;display:grid;flex:none;place-items:center;width:30px;height:100%;color:var(--muted)}
@@ -194,10 +200,11 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 #all[hidden]{display:none}
 @media (hover:hover){#all:hover{background:var(--raise)}}
 #all b{display:grid;place-items:center;min-width:22px;height:20px;padding:0 5px;border:1.5px solid var(--soft);border-radius:5px;font-size:12px;font-weight:650;line-height:1}
-:is(#tabList,#beside,.lift) .project[data-on]{background:var(--on)}
-:is(#tabList,.lift .project) .x{display:grid;flex:none;place-items:center;align-self:stretch;width:44px;color:var(--muted)}
-:is(#tabList,.lift .project) .x svg{width:14px;height:14px}
+:is(#tabList,#beside,#artList,.lift) .project[data-on]{background:var(--on)}
+:is(#tabList,#artList,.lift .project) .x{display:grid;flex:none;place-items:center;align-self:stretch;width:44px;color:var(--muted)}
+:is(#tabList,#artList,.lift .project) .x svg{width:14px;height:14px}
 #popAll{margin-left:auto}
+@media (max-width:700px),(pointer:coarse){#filesTop{display:none}} /* on a phone each tab's header has it */
 #popAll[aria-pressed=true]{color:var(--accent);background:var(--on)}
 #pop[hidden]{display:none}
 #app.pop{grid:"panes" 1fr "status" var(--status,20px) "keys" auto / minmax(0,1fr)}
@@ -211,6 +218,7 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 #status .device1{margin-left:-7px;padding:0 17px 0 16px;background:color-mix(in srgb,var(--text) 13%,var(--side));color:var(--text);clip-path:polygon(0 0,calc(100% - 7px) 0,100% 50%,calc(100% - 7px) 100%,0 100%,7px 50%)}
 #status .device1 .glyph{color:inherit}
 #status .path{flex:0 1 auto;min-width:0;color:var(--soft)}
+#status button.path{display:flex;align-items:center;gap:6px;padding:0 12px;font-size:inherit;line-height:inherit}@media (hover:hover){#status button.path:hover{color:var(--text);background:var(--raise)}}
 #status .path span:last-child{overflow:hidden;text-overflow:ellipsis}
 #status .size{margin-left:auto}
 #status .font{align-items:stretch;gap:0;padding:0 4px 0 0}
@@ -256,7 +264,7 @@ a.btn:not([hidden]){display:inline-flex;align-items:center;justify-content:cente
 #projects .open{display:flex;align-items:baseline;gap:10px;white-space:nowrap}
 #projects .open span{flex:1;min-width:0}
 #projects .glyph,#projects .plus{width:36px;padding-left:0}
-#installCert a{color:var(--accent)}
+#installCert a.btn{display:inline-flex;width:auto}#certHow b{font-weight:600}
 #ask{width:min(380px,calc(100vw - 24px));overflow-wrap:anywhere}
 #ask h2{margin-bottom:4px}
 #askText{margin:0;color:var(--soft);font-size:14px;text-wrap:pretty}
@@ -278,18 +286,21 @@ a.btn:not([hidden]){display:inline-flex;align-items:center;justify-content:cente
 #keys svg{width:22px;height:22px;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #keys button:active,#keys button.down{background:var(--held);transition:none}
 #keys button[aria-pressed=true]{background:var(--accent);color:var(--ink)}
+/* On a phone the terminal's input box is always on the screen, with a size, at the terminal's top left, and only invisible:
+   xterm keeps it off the screen with no size until the cursor has been drawn in view, and a dictation app can't find a box there. */
+@media (pointer:coarse){.xterm .xterm-helper-textarea{left:0!important;top:0!important;width:160px!important;height:24px!important;opacity:1!important;color:transparent!important;-webkit-text-fill-color:transparent;background:transparent!important;caret-color:transparent!important;pointer-events:none;outline:0!important;border:0!important}.xterm .xterm-helper-textarea::selection{background:transparent}}
 @media (pointer:coarse){.pane .xterm{padding:4px}#app{--status:20px}#status .size,#status .font{display:none}#pop,#popAll{display:none}#keys{display:grid}.nokeys #keys{display:none}.tab .x{opacity:1;width:24px;height:24px;margin-right:3px}.tab .x::after{inset:-4px -3px -4px -6px}.item{height:40px}.item .act,.item:hover .act,.item:focus-within .act{display:none}.item .cont,.item:hover .cont,.item:focus-within .cont{display:grid;width:auto;padding:0 10px}.item:hover .live,.item:focus-within .live,.item .live{display:flex;padding-right:14px}}
 @media (max-width:700px){
-  #menu,#editor,#adder,#devicer,#switcher,#settings,#ask,#viewer{width:100%;max-width:none;max-height:85dvh;margin:auto 0 0;border-width:1px 0 0;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom)}
-  #menu[open],#editor[open],#adder[open],#devicer[open],#switcher[open],#settings[open],#ask[open],#viewer[open]{animation:sheet .2s ease-out}
-  #menu h2,#editor h2,#adder h2,#devicer h2,#switcher h2,#settings h2,#ask h2,#viewer h2{position:sticky;top:0;z-index:2;background:var(--bar);margin:-16px -16px 4px;padding:26px 16px 10px;touch-action:none}
-  #menu h2::before,#editor h2::before,#adder h2::before,#devicer h2::before,#switcher h2::before,#settings h2::before,#ask h2::before,#viewer h2::before{content:"";position:absolute;top:9px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--muted)}
+  #menu,#editor,#adder,#devicer,#switcher,#settings,#ask,#viewer,#arts{width:100%;max-width:none;max-height:85dvh;margin:auto 0 0;border-width:1px 0 0;border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  #menu[open],#editor[open],#adder[open],#devicer[open],#switcher[open],#settings[open],#ask[open],#viewer[open],#arts[open]{animation:sheet .2s ease-out}
+  #menu h2,#editor h2,#adder h2,#devicer h2,#switcher h2,#settings h2,#ask h2,#viewer h2,#arts h2{position:sticky;top:0;z-index:2;background:var(--bar);margin:-16px -16px 4px;padding:26px 16px 10px;touch-action:none}
+  #menu h2::before,#editor h2::before,#adder h2::before,#devicer h2::before,#switcher h2::before,#settings h2::before,#ask h2::before,#viewer h2::before,#arts h2::before{content:"";position:absolute;top:9px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--muted)}
   #viewer{min-width:0;max-height:92dvh}#viewer h2{margin-bottom:0}#viewBody,#viewBody img,#viewBody video{max-height:calc(92dvh - 200px)}
   #viewer.pic{height:100dvh;max-height:100dvh;margin:0;border-width:0;border-radius:0}#viewer.pic>div{display:flex;flex-direction:column;height:100%}
   #viewer.pic #viewBody{flex:1;min-height:0;max-height:none}#viewer.pic #viewBody img{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
   #folders button{min-height:44px}
   .project,#projects .project,#projects .newrow{min-height:56px}#projects .btn{min-height:40px}#menu .chips button{height:40px}.seg button{height:42px}.chips button{height:40px;padding:0 16px;border-radius:20px}
-  #menu .foot .btn,#editor .foot .btn,#adder .foot .btn,#devicer .foot .btn,#switcher .foot .btn,#settings .foot .btn,#ask .foot .btn,#viewer .foot .btn{flex:1;margin:0;padding:0 8px;min-height:46px}
+  #menu .foot .btn,#editor .foot .btn,#adder .foot .btn,#devicer .foot .btn,#switcher .foot .btn,#settings .foot .btn,#ask .foot .btn,#viewer .foot .btn,#arts .foot .btn{flex:1;margin:0;padding:0 8px;min-height:46px}
   /* One slim bar below the terminal holds everything, so the terminal starts at the very top.
      Tabs are icons that overlap like a stack of cards: each covers the end of the one before it, and the open one lies on top with its name. */
   :root{--bh:39px}
@@ -401,7 +412,7 @@ input[hidden]{display:none}
 /* Things you pick up (springs.js) float above the rest. */
 #bar,#bar .icon,#all{touch-action:none} /* a swipe that starts on these must not become the browser's Back */
 #tabs,#tabs *{touch-action:pan-x pan-y} #tabs{overscroll-behavior:contain} /* a swipe scrolls the tabs; holding one picks it up */
-#bar,#side,#ctx,#beside,#tabs,#tabList,#places,#devices,#tree{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#bar,#side,#ctx,#beside,#tabs,#tabList,#artList,#places,#devices,#tree{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #tabList,#places{position:relative}
 .lift{position:fixed;z-index:50;top:0;left:0;margin:0;pointer-events:none}
 [data-held]{z-index:5;cursor:grabbing}
@@ -411,6 +422,73 @@ input[hidden]{display:none}
 @keyframes pop{from{opacity:0}}
 dialog[open]{animation:pop .12s ease-out}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}[data-fade]>.work{display:none}}
+/* Artifacts: the list is like Open tabs; the page fills its window, with its versions above it. */
+/* ---------- the file explorer. One grid: a 12px edge, a 36px icon column, names at 60px; the title, path, status and count start there too */
+#files{--fSel:color-mix(in srgb,var(--accent) 16%,var(--bar));--fSelLine:color-mix(in srgb,var(--accent) 45%,var(--bar));width:min(980px,calc(100vw - 24px));height:min(760px,calc(100dvh - 24px));max-width:none;max-height:none;overflow:hidden}
+#files>div{display:flex;flex-direction:column;height:100%;padding:0}
+.fHead{display:flex;align-items:center;gap:2px;padding:8px 8px 0 20px}#files h2{flex:1;min-width:0;margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#fDevice{color:var(--muted);font-weight:400}
+.fWhere{display:flex;align-items:center;gap:5px;padding:4px 12px 0}#fUp:disabled{opacity:.35;cursor:default}
+#fCrumbs{display:flex;align-items:center;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;white-space:nowrap}#fCrumbs::-webkit-scrollbar{display:none}
+.fCrumb{flex:none;max-width:220px;height:32px;padding:0 7px;overflow:hidden;text-overflow:ellipsis;border-radius:7px;color:var(--soft)}.fCrumb[aria-current]{color:var(--text);font-weight:600}.fSep{flex:none;color:var(--muted)}
+.fTools{display:flex;align-items:center;gap:8px;padding:8px 12px 10px}
+.fFind{display:flex;flex:1;min-width:120px;align-items:center;gap:8px;height:34px;margin:0;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--muted)}
+.fFind:focus-within{border-color:var(--accent)}#fFind{flex:1;min-width:0;height:100%;margin:0;padding:0;border:0;outline:0;background:none;color:var(--text);font-size:inherit}#fFind::-webkit-search-cancel-button{display:none}
+.fTool{display:flex;flex:none;align-items:center;gap:6px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--raise);color:var(--text);white-space:nowrap}.fTool svg{color:var(--soft)}
+.fTool[aria-pressed=true]{background:var(--fSel);border-color:var(--fSelLine);color:var(--accent)}.fTool[aria-pressed=true] svg{color:var(--accent)}
+#fNote{min-height:0;margin:0;padding:0 20px;color:var(--soft);font-size:12px}#fNote:not(:empty){padding:0 20px 8px}#fNote.bad{color:var(--bad,#e5484d)}
+.fHeads,.fRow{display:grid;grid-template-columns:minmax(0,1fr) 90px 110px;align-items:center;column-gap:12px}
+.fHeads{padding:0 14px 6px 60px;color:var(--muted);font-size:12px;border-bottom:1px solid var(--line);overflow:hidden;scrollbar-gutter:stable;scrollbar-width:thin}.fHeads span+span{text-align:right}
+#fList{flex:1;min-height:0;overflow-y:auto;padding:4px 6px 4px 12px;outline:0;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain}
+.fRow{position:relative;grid-template-columns:36px minmax(0,1fr) 90px 110px;min-height:36px;padding:0 8px 0 0;border-radius:8px;cursor:default;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.fRow.dot .fText{color:var(--soft)}.fRow.dir .fText{font-weight:500}
+.fRow.on{background:var(--fSel)}.fRow.on :is(.fSize,.fTime,.fName small){color:var(--soft)}
+.fRow.cur{outline:1px solid var(--fSelLine);outline-offset:-1px}
+#fList:not(:focus-visible) .fRow.cur:not(.on){outline:0}
+.fRow.drop,#fList.drop,.fCrumb.drop,#fUp.drop{background:var(--held);color:var(--text)}
+.fIco{display:grid;place-items:center;width:36px;height:36px;border-radius:8px;color:var(--soft)}.fIco svg{width:18px;height:18px}
+.k-dir{color:var(--accent)}.k-dir svg{fill:none}
+.fRow.on .fIco{color:var(--ink)}.fRow.on .fIco svg{width:20px;height:20px;padding:3px;border-radius:5px;background:var(--accent);fill:none;stroke-width:2.2}
+.fName{display:flex;flex-direction:column;justify-content:center;min-width:0}.fText{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fName small{display:none;color:var(--muted);font-size:12px}
+.fSize,.fTime{color:var(--muted);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.fInput{width:100%;height:28px;margin:0;padding:0 6px;border:1px solid var(--accent);border-radius:6px;outline:0;background:var(--bg);color:var(--text)}
+.fEmpty{margin:24px 0;color:var(--muted);text-align:center}
+.fBar[hidden]{display:none}.fBar{display:flex;align-items:center;gap:8px;padding:8px 8px 10px 20px;border-top:1px solid var(--line)}
+#fMoving>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}
+#fCount{flex:0 1 auto;max-width:40%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.fActs{display:flex;gap:2px;margin-left:4px;padding-left:8px;border-left:1px solid var(--line)}
+.fActs button{display:flex;align-items:center;gap:6px;height:34px;padding:0 10px;border-radius:8px;color:var(--text)}.fActs button svg{color:var(--soft)}
+.fActs button:disabled{opacity:.4;cursor:default}.fActs .bad,.fActs .bad svg{color:var(--bad,#e5484d)}
+#fClear{margin-left:auto}
+.fX{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;color:var(--soft)}
+@media (hover:hover){.fRow:hover:not(.on){background:var(--raise)}.fCrumb:hover,.fActs button:hover:not(:disabled),.fX:hover{background:var(--raise);color:var(--text)}.fTool:hover{border-color:var(--soft)}.fIco:hover{background:var(--press)}}
+.fRow:active:not(.on){background:var(--press)}
+/* phones: whole screen, larger rows, size and date under the name, the actions as a bar of icons with words under them */
+@media (max-width:700px),(pointer:coarse){
+  #files{width:100vw;height:100dvh;margin:0;border:0;border-radius:0}
+  .fHeads{display:none}.fSize,.fTime{display:none}.fName small{display:block}
+  .fRow{grid-template-columns:44px minmax(0,1fr);min-height:56px;column-gap:8px;padding-right:8px}
+  .fIco{width:44px;height:44px}.fIco svg{width:22px;height:22px}.fRow.on .fIco svg{width:26px;height:26px;padding:4px;border-radius:6px}
+  #fList{padding:4px 12px}
+  .fWhere{gap:1px}#fUp{width:44px;height:40px}
+  .fTool span{display:none}.fTool{width:40px;height:40px;padding:0;justify-content:center}.fFind{height:40px}.fCrumb{height:40px}#fCrumbs{font-size:14px}
+  .fBar{padding:6px 8px calc(10px + env(safe-area-inset-bottom)) 20px}
+  #fBar{flex-wrap:wrap}#fCount{flex:1;max-width:none}#fClear{order:1}
+  .fActs{order:2;flex:1 1 100%;justify-content:space-between;margin:0;padding:0;border-left:0}
+  .fActs button{flex:1;flex-direction:column;gap:3px;height:54px;padding:4px 0;font-size:11px;justify-content:center}.fActs svg{width:20px;height:20px}
+  #fMoving{flex-wrap:wrap}#fMoving>span{flex:1 1 100%;white-space:normal;padding:0 0 4px}#fMoving .btn{flex:1;min-height:46px}
+}
+#artsButton{position:relative}#artsNew{position:absolute;left:24px;top:8px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+#artList:empty::before{content:"No artifacts yet. Agents make them with Paddock's tools.";display:block;padding:12px 4px;color:var(--muted)}
+#artView{width:min(1200px,calc(100vw - 24px));height:min(900px,calc(100dvh - 24px));max-width:none;max-height:none;overflow:hidden}
+#artView>div{display:flex;flex-direction:column;height:100%;padding:0}
+.artHead{display:flex;align-items:center;gap:12px;padding:10px 12px 8px 16px}.artName{flex:1;min-width:0}
+#artView h2{margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#artWhere{margin:2px 0 0;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.artVer{display:flex;align-items:center;gap:2px;color:var(--soft);font-size:13px;white-space:nowrap}.artVer button{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;color:var(--soft)}
+.artVer button:disabled{opacity:.35;cursor:default}.artVer svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.600;stroke-linecap:round;stroke-linejoin:round}
+#artFrame{flex:1;min-height:0;width:100%;border:0;outline:0;border-top:1px solid var(--line);background:#fff}
+#artView .foot{margin:0;padding:10px 16px 14px;border-top:1px solid var(--line)}#artOpen{text-decoration:none}
+@media (max-width:700px),(pointer:coarse){#artView{width:100vw;height:100dvh;margin:0;border:0;border-radius:0}#artView .foot{padding-bottom:calc(14px + env(safe-area-inset-bottom))}#artView .foot .btn{flex:1;margin:0;min-height:46px;padding:0 8px}}
 /* The image editor (painter.js): the picture fills the window, the tools are below it. */
 #painter{width:min(1100px,calc(100vw - 24px));height:min(860px,calc(100dvh - 24px));max-height:none;overflow:hidden}
 #painter>div{display:flex;flex-direction:column;height:100%;padding:0}
@@ -436,8 +514,8 @@ dialog[open]{animation:pop .12s ease-out}
 </head>
 <body>
 <div id="app">
-  <nav id="side" aria-label="Projects"><header>Projects<button class="icon" id="newSide" aria-label="New project" title="New project"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></header><div id="tree"></div><div id="sideFoot"><button class="sideButton" id="install" hidden><svg viewBox="0 0 16 16"><path d="M8 2.500v7.500M4.800 7L8 10.200 11.200 7M2.500 10.500v3h11v-3"/></svg>Install app</button><button class="sideButton" id="settingsButton"><svg viewBox="0 0 16 16"><path d="M2 4.500h6.500M12 4.500h2M2 11.500h2M7.500 11.500H14"/><circle cx="10.250" cy="4.500" r="1.750"/><circle cx="5.750" cy="11.500" r="1.750"/></svg>Settings</button><button class="sideButton" id="signOut"><svg viewBox="0 0 16 16"><path d="M6.500 2.500h-4v11h4M6.500 8h7M10.800 5.200L13.500 8l-2.700 2.800"/></svg>Sign out</button></div><div id="sideGrip" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" title="Drag to resize, double-click to reset" tabindex="0"></div></nav>
-  <div id="bar"><button class="icon" id="toggle" aria-label="Show or hide projects" title="Show or hide projects"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.5 3v10"/></svg></button><div id="tabs"></div><button id="all" aria-haspopup="dialog"><b></b></button><button class="icon" id="add" aria-label="New tab" title="New tab"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button><button class="icon" id="popAll"><svg viewBox="0 0 16 16"><rect x="2" y="2.500" width="7.500" height="6" rx="1"/><path d="M12 5.500h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H6.500a1 1 0 0 1-1-1V11"/></svg></button><button class="icon" id="pop" aria-label="Open this tab in its own window" title="Open this tab in its own window" hidden><svg viewBox="0 0 16 16"><path d="M7 3.500H3.500v9h9V9M9.500 3h3.500v3.500M13 3L7.500 8.500"/></svg></button></div>
+  <nav id="side" aria-label="Projects"><header>Projects<button class="icon" id="newSide" aria-label="New project" title="New project"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></header><div id="tree"></div><div id="sideFoot"><button class="sideButton" id="artsButton" hidden><svg viewBox="0 0 16 16"><rect x="2.500" y="2.500" width="11" height="11" rx="2"/><path d="M2.500 6h11M6 6v7.500"/></svg>Artifacts<i id="artsNew" hidden></i></button><button class="sideButton" id="certButton" hidden><svg viewBox="0 0 16 16"><path d="M8 1.800l5 2v3.700c0 3.100-2.100 5.300-5 6.700-2.900-1.400-5-3.600-5-6.700V3.800z"/><path d="M5.800 8l1.600 1.600 2.900-3"/></svg>Install certificate</button><button class="sideButton" id="install" hidden><svg viewBox="0 0 16 16"><path d="M8 2.500v7.500M4.800 7L8 10.200 11.200 7M2.500 10.500v3h11v-3"/></svg>Install app</button><button class="sideButton" id="settingsButton"><svg viewBox="0 0 16 16"><path d="M2 4.500h6.500M12 4.500h2M2 11.500h2M7.500 11.500H14"/><circle cx="10.250" cy="4.500" r="1.750"/><circle cx="5.750" cy="11.500" r="1.750"/></svg>Settings</button><button class="sideButton" id="signOut"><svg viewBox="0 0 16 16"><path d="M6.500 2.500h-4v11h4M6.500 8h7M10.800 5.200L13.500 8l-2.700 2.800"/></svg>Sign out</button></div><div id="sideGrip" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" title="Drag to resize, double-click to reset" tabindex="0"></div></nav>
+  <div id="bar"><button class="icon" id="toggle" aria-label="Show or hide projects" title="Show or hide projects"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.5 3v10"/></svg></button><div id="tabs"></div><button id="all" aria-haspopup="dialog"><b></b></button><button class="icon" id="add" aria-label="New tab" title="New tab"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button><button class="icon" id="filesTop" aria-label="Files in this tab's folder" title="Files in this tab's folder"><svg viewBox="0 0 16 16"><path d="M2 4.500A1.500 1.500 0 0 1 3.500 3h2.800l1.400 1.600h4.800A1.500 1.500 0 0 1 14 6.100v5.400a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 11.500z"/></svg></button><button class="icon" id="popAll"><svg viewBox="0 0 16 16"><rect x="2" y="2.500" width="7.500" height="6" rx="1"/><path d="M12 5.500h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H6.500a1 1 0 0 1-1-1V11"/></svg></button><button class="icon" id="pop" aria-label="Open this tab in its own window" title="Open this tab in its own window" hidden><svg viewBox="0 0 16 16"><path d="M7 3.500H3.500v9h9V9M9.500 3h3.500v3.500M13 3L7.500 8.500"/></svg></button></div>
   <div id="beside" role="group" hidden></div>
   <div id="ctx" role="menu" hidden></div>
   <div id="panes"><div id="drop" hidden></div><div id="boot" class="note"><div class="linking" role="status"><img class="logo" src="/logo.svg" alt=""><i></i><span>Opening your tabs…</span></div></div><div id="empty" class="note" hidden><img class="logo" src="/logo.svg" alt=""><span>No terminal open</span><button class="btn main" id="emptyNew">New tab</button></div></div>
@@ -464,9 +542,9 @@ dialog[open]{animation:pop .12s ease-out}
   <div class="row foot"><button class="btn main" id="settingsClose">Done</button></div>
 </div></dialog>
 <dialog id="installer"><div>
-  <h2 tabindex="-1" autofocus style="outline:none">Install Paddock</h2>
+  <h2 id="installTitle" tabindex="-1" autofocus style="outline:none">Install Paddock</h2>
   <p id="installHow" style="margin:0"></p>
-  <p id="installCert" style="margin:12px 0 0" hidden>If the browser warned about this address, install Paddock's certificate on this device first: <a href="/paddock.crt" download="paddock.crt">download it</a>, then search your device's settings for <b>CA certificate</b> and install it from there. Reopen Paddock afterwards.</p>
+  <div id="installCert" hidden><p style="margin:14px 0"><a class="btn" href="/paddock.crt" download="paddock.crt">Download the certificate</a></p><p id="certHow" style="margin:0"></p></div>
   <div class="row foot"><button class="btn main" id="installClose">Done</button></div>
 </div></dialog>
 <dialog id="switcher"><div>
@@ -510,6 +588,39 @@ dialog[open]{animation:pop .12s ease-out}
   <div id="viewBody"></div>
   <div class="row foot"><a class="btn" id="viewSave">Download</a><a class="btn" id="viewOpen" target="_blank" rel="noopener">Open</a><button class="btn main" id="viewClose">Close</button></div>
 </div></dialog>
+<dialog id="arts" aria-labelledby="artsTitle"><div>
+  <h2 id="artsTitle">Artifacts</h2>
+  <div id="artList"></div>
+  <div class="row foot"><button class="btn main" id="artsClose">Close</button></div>
+</div></dialog>
+<dialog id="artView" aria-labelledby="artTitle"><div>
+  <div class="artHead"><div class="artName"><h2 id="artTitle"></h2><p id="artWhere"></p></div>
+    <div class="artVer"><button type="button" id="artPrev" aria-label="Older version" title="Older version"><svg viewBox="0 0 16 16"><path d="M10 3.500L5.500 8l4.500 4.500"/></svg></button><span id="artVersion"></span><button type="button" id="artNext" aria-label="Newer version" title="Newer version"><svg viewBox="0 0 16 16"><path d="M6 3.500L10.500 8 6 12.500"/></svg></button></div></div>
+  <iframe id="artFrame" title="Artifact" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" referrerpolicy="no-referrer"></iframe>
+  <div class="row foot"><button class="btn left" id="artDelete">Delete</button><a class="btn" id="artOpen" target="_blank" rel="noopener">Open in new window</a><button class="btn main" id="artClose">Close</button></div>
+</div></dialog>
+<dialog id="files" aria-labelledby="fTitle"><div>
+  <div class="fHead"><h2 id="fTitle">Files <span id="fDevice"></span></h2>
+    <button type="button" class="icon" id="fTerminal" title="New tab in this folder" aria-label="New tab in this folder"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.500"/><path d="M4.800 6.500L6.800 8l-2 1.500M8.200 10h3"/></svg></button>
+    <button type="button" class="icon" id="fClose" title="Close" aria-label="Close"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
+  <div class="fWhere"><button type="button" class="icon" id="fUp" title="Up a folder" aria-label="Up a folder"><svg viewBox="0 0 16 16"><path d="M8 13V3.500M3.800 7.500L8 3.300l4.200 4.200"/></svg></button><nav id="fCrumbs" aria-label="Folder"></nav></div>
+  <div class="fTools"><label class="fFind"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.200"/><path d="M10.200 10.200L13.500 13.500"/></svg><input id="fFind" type="search" placeholder="Filter" aria-label="Filter this folder" autocomplete="off" spellcheck="false"></label>
+    <button type="button" class="fTool" id="fSort" title="Sort"><svg viewBox="0 0 16 16"><path d="M4.500 3v10M2.500 11l2 2 2-2M8.500 4.500h5M8.500 8h3.500M8.500 11.500h2"/></svg><span id="fSortName"></span></button>
+    <button type="button" class="fTool" id="fHidden" aria-pressed="false" title="Show hidden files"><svg viewBox="0 0 16 16"><path d="M1.800 8S4 3.800 8 3.800 14.200 8 14.200 8 12 12.200 8 12.200 1.800 8 1.800 8z"/><circle cx="8" cy="8" r="1.800"/></svg><span>Hidden</span></button>
+    <button type="button" class="fTool" id="fNew" title="New folder"><svg viewBox="0 0 16 16"><path d="M2 4.500A1.500 1.500 0 0 1 3.500 3h2.800l1.400 1.600h4.800A1.500 1.500 0 0 1 14 6.100v5.400a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 11.500z"/><path d="M8 7v4M6 9h4"/></svg><span>Folder</span></button>
+    <button type="button" class="fTool" id="fUpload" title="Upload files here"><svg viewBox="0 0 16 16"><path d="M8 10.500V2.800M4.800 6L8 2.800 11.200 6M2.500 10.500v3h11v-3"/></svg><span>Upload</span></button></div>
+  <p id="fNote" role="status"></p>
+  <div class="fHeads" aria-hidden="true"><span>Name</span><span>Size</span><span>Modified</span></div>
+  <div id="fList" role="listbox" aria-multiselectable="true" aria-label="Files" tabindex="0" autofocus></div>
+  <div id="fMoving" class="fBar" hidden><span id="fMovingText"></span><button type="button" class="btn" id="fMoveCancel">Cancel</button><button type="button" class="btn main" id="fMoveHere">Move here</button></div>
+  <div id="fBar" class="fBar" hidden><span id="fCount"></span>
+    <div class="fActs"><button type="button" id="fDownload"><svg viewBox="0 0 16 16"><path d="M8 2.500v7.500M4.800 7L8 10.200 11.200 7M2.500 10.500v3h11v-3"/></svg><span>Download</span></button>
+    <button type="button" id="fMove"><svg viewBox="0 0 16 16"><path d="M2 4.500A1.500 1.500 0 0 1 3.500 3h2.800l1.400 1.600h4.800A1.500 1.500 0 0 1 14 6.100v5.400a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 11.500z"/><path d="M6 8.800h4M8.500 7.200L10 8.800 8.500 10.400"/></svg><span>Move</span></button>
+    <button type="button" id="fRename"><svg viewBox="0 0 16 16"><path d="M10.500 2.800l2.700 2.700-7.500 7.500H3v-2.700z"/></svg><span>Rename</span></button>
+    <button type="button" id="fCopy"><svg viewBox="0 0 16 16"><rect x="5.500" y="5.500" width="8" height="8" rx="1.500"/><path d="M10.500 5.500v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg><span>Copy path</span></button>
+    <button type="button" id="fDelete" class="bad"><svg viewBox="0 0 16 16"><path d="M3 4.500h10M6.500 4.500V3h3v1.500M4.500 4.500l.700 9h5.600l.700-9"/></svg><span>Delete</span></button></div>
+    <button type="button" class="fX" id="fClear" title="Clear the selection" aria-label="Clear the selection"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
+</div></dialog>
 <dialog id="ask" aria-labelledby="askTitle"><div><h2 id="askTitle"></h2><p id="askText"></p><div class="row foot"><button class="btn" id="askNo">Keep it</button><button class="btn main" id="askYes">Close tab</button></div></div></dialog>
 <dialog id="painter" aria-labelledby="paintTitle"><div>
   <div class="paintHead"><h2 id="paintTitle"></h2><button type="button" id="paintUndo" title="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10.500a5.500 5.500 0 0 1 0 11H11"/></svg><span>Undo</span></button></div>
@@ -523,6 +634,6 @@ dialog[open]{animation:pop .12s ease-out}
   </div>
   <div class="row foot"><button class="btn" id="paintCancel">Cancel</button><button class="btn main" id="paintAttach">Attach</button></div>
 </div></dialog>
-<script src="/xterm.js"></script><script src="/fit.js"></script><script src="/icons.js"></script><script src="/springs.js"></script><script src="/links.js"></script><script src="/painter.js"></script><script src="/app.js"></script>
+<script src="/xterm.js"></script><script src="/fit.js"></script><script src="/icons.js"></script><script src="/springs.js"></script><script src="/links.js"></script><script src="/painter.js"></script><script src="/app.js"></script><script src="/files.js"></script>
 </body>
 </html>

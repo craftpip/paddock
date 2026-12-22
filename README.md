@@ -27,6 +27,8 @@ Press `+` and go down the window: **Device**, **Project**, **Open**.
 - **+ Project** has a folder browser: tap into a folder to choose it, or type and the list narrows to what fits (`Enter` or `Tab` picks the marked one). The line below the list says which folder the project will open in.
 - Pick up a tab or a project with the mouse and drop it somewhere else. On a phone, reorder tabs in the list of open tabs: hold one, then drag.
 - Right-click a tab, or tap and hold it on a phone, for **New chat**: a new session in the same project with the same agent, or under **New chat with** another agent. On a project in the side panel, **New chat** opens the agent used there last.
+- **Files**: right-click a tab, or tap and hold it on a phone, then **Show in Files** to see the folder its shell is in now. The folder at the bottom left of the status bar, and the menu of a project, open it too. Tap a folder to go in, a file to look at it (pictures, video, sound, text). A folder path that an agent shows in a terminal opens here too. Select with the icon in front of a name, a hold on a phone, or `Ctrl` and `Shift` with a mouse; then **Download** (a folder comes as a `.tar.gz`), **Move**, **Rename**, **Copy path** or **Delete** (to the device's trash where it has one). Drag files onto a folder, a folder in the path at the top, or ↑ to move them; drop files from your computer to upload them, or use **Upload**. **Filter** narrows the list, **Hidden** shows dotfiles, and the terminal button opens a new tab in that folder. Keys: arrows, `Enter`, `Space` to select, `Backspace` to go up, `F2`, `Delete`, `Ctrl+A`, and typing filters..
+- **Artifacts**: pages that agents make with Paddock's tools, such as a report, a chart or a small app, listed at the bottom of the side panel. Each opens in a window of its own with all its versions; a newer one shows by itself while it is open. They run sandboxed, with no way to reach Paddock or your sign-in.
 - **Settings**, at the bottom of the side panel, has the themes: five dark ones (one full black), three light ones, or the same as the device. Each browser remembers its own.
 - Keys in the installed app (on a Mac `Cmd` for all but the first). In a normal browser window the browser keeps them for its own tabs.
 
@@ -96,7 +98,8 @@ List them in `~/.config/paddock/config.json` (see `config.example.json`) and res
 Paddock is also an MCP server, for Claude, Codex, opencode or any other MCP client. Agents that have it can:
 
 - **Find and message each other.** An agent sees who is in the other tabs and what they work on. A message is typed in the other's tab, and the answer comes back the same way, so you can follow the talk and join in.
-- **Open other agents**, on any of your devices, give them work, wait for them and read the result, like subagents that you can watch and take over.
+- **Open other agents**, on any of your devices, give them work and read the result, like subagents that you can watch and take over. They are child tabs: they sit after the tab that opened them, report back to its agent by themselves when they finish, and close with it. A Claude can also fork itself: the child starts with a copy of its conversation. A closed Claude child isn't gone: a message from its parent opens it again, with its conversation.
+- **Make artifacts**, as Claude does: a whole HTML page, published with `publish_version`, changed with `edit_version` (each version is kept), and read back with `read_artifact`. You see them under **Artifacts** in the side panel.
 
 Put a key in `~/.config/paddock/env` on the machine Paddock runs on, and restart Paddock. Without a key this is off.
 
@@ -163,7 +166,7 @@ Browsers install Paddock as an app only from an `https://` address, so Paddock s
 
 Its certificate is its own: on first start Paddock makes a small certificate authority in `~/.config/paddock/tls/own/`, and from it a certificate for the machine's addresses, renewed by itself when they change. The authority can sign only for home-network addresses and the machine's own name, so it can't be used to pose as other websites.
 
-Until a device trusts that authority, its browser warns about the address once (Advanced, then Proceed) and won't offer to install the app. The sign-in page then shows **Install Paddock's certificate**, with a download and the steps for that device. On Android: download it, search Settings for *CA certificate*, and install it from there.
+Until a device trusts that authority, its browser warns about the address once (Advanced, then Proceed) and won't offer to install the app. The sign-in page then says so, and after you sign in, **Install certificate** at the bottom of the side panel has the download and the steps for that device. The certificate can't be downloaded without signing in. On Android: download it, search Settings for *CA certificate*, and install it from there.
 
 With a certificate of your own for a name (such as a wildcard from Let's Encrypt), put it in `~/.config/paddock/tls/cert.pem` and `key.pem`, and point that name at the machine in your home DNS. Paddock uses it for the names it is for, its own certificate for the rest, and notices a renewed one by itself. With Nginx Proxy Manager on the same machine, `extras/https/install.sh <container> '*.example.com'` copies its certificate and looks for a renewed one daily; the proxy is not involved in answering.
 

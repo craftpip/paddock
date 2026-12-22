@@ -8,7 +8,20 @@ const PATH_CHAR = '[^\\s"\'<>`│┃║|▏▕(),;:*?{}$…]';
 const PATH = `(?<![\\w/.~@+-])(?:file://(?:(?!https?://)${URL_CHAR})+|(?:~/|[\\w./@_-])(?:(?!https?://)${PATH_CHAR})*)`;
 const KNOWN = /^[\w@-][\w.@+-]*\.(png|jpe?g|gif|webp|svg|avif|bmp|ico|pdf|mp4|m4v|webm|mov|mp3|wav|ogg|m4a|flac|md|txt|log|jsonc?|ya?ml|toml|csv|html?|css|[mc]?[jt]sx?|py|sh|rb|go|rs|java|kt|[ch]|cpp|hpp|php|sql|xml|ini|conf|lua|vue|svelte|diff|patch|zip)$/i;
 const ENDED = /\.[a-z][a-z0-9]{0,7}$/i;
-const isPath = (p) => /^file:\/\/./i.test(p) || (p.includes('/') ? !/\/\/|^\.+\/?$/.test(p) && (ENDED.test(p) || /^(~|\.{1,2})\/[^/]|^\/[^/]+\/[^/]/.test(p)) : KNOWN.test(p));
+// A folder named from where the agent works: src/lib, ui/, extras/kwin. Not words with a slash between them, numbers or dates.
+const WORDS = new Set('and or with without read write input output client server yes no on off true false he she his her him they them s n a an the this that if when before after up down in out'.split(' '));
+const SEG = /^(?=[^/]*[a-z])[\w@.+-]+$/i; // has a letter: not 12/20 or 1/2
+function relative(p, folder) {
+  const parts = p.split('/');
+  if (!parts.every((x) => SEG.test(x) && x !== '.' && x !== '..')) return false;
+  if (folder || parts.length > 2) return true; // ui/, src/lib/, a/b/c
+  // Two plain words, as in item/thing, only when they look like a folder: a name like a file's, or a usual first folder
+  if (parts.some((x) => WORDS.has(x.toLowerCase())) || parts.every((x) => x === x.toUpperCase())) return false; // and/or, TCP/IP
+  return parts.some((x) => /[-_.\d]/.test(x)) || DIRS.has(parts[0]);
+}
+const DIRS = new Set('src lib libs ui app apps test tests spec specs docs doc scripts script extras bin cmd config conf public static assets components pages packages pkg internal web api build dist tools utils vendor examples plans include'.split(' '));
+/** `folder`: it was written with a / at the end. */
+const isPath = (p, folder) => /^file:\/\/./i.test(p) || (p.includes('/') ? !/\/\/|^\.+\/?$/.test(p) && (ENDED.test(p) || /^(~|\.{1,2})\/[^/]|^\/[^/]+\/[^/]/.test(p) || relative(p, folder)) : KNOWN.test(p) || (folder && relative(p, true)));
 const FRAME = /^[\s│┃║|▏▕]*/;
 
 /** rows: [{ cells: [text of each column], wrapped }]. Gives [{ url, start: { x, y }, end: { x, y } }], counted from 0.
@@ -43,7 +56,8 @@ function findLinks(rows) {
         for (let i = indent; i < to; i++) chars.push({ x: next.at[i], y: row });
       }
       if (!/^https?:\/\/./i.test(url)) {
-        const paths = [url, ...ends.reverse()].map((p) => p.replace(/[.!/]+$/, '')).filter(isPath);
+        const paths = [url, ...ends.reverse()].map((raw) => { const p = raw.replace(/[.!]+$/, ''); return [p.replace(/\/+$/, ''), /\/$/.test(p)]; })
+          .filter(([p, folder]) => isPath(p, folder)).map(([p]) => p);
         if (!paths.length) continue; // only looked like the start of one
         if (paths[0].length <= (ends.at(-1) || '').length) row = y; // the next line wasn't part of it
         for (let r = y + 1; r <= row; r++) used[r] = r === row ? to : lines[r].stop;

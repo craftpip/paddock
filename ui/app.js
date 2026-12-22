@@ -1,5 +1,30 @@
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+/** The phone's Back button: each step (a window, a folder in Files, a selection) is one entry in the history, and Back undoes the last one.
+ *  A step undone another way is taken out: at the top at once, below it when Back reaches it. */
+const backSteps = (() => {
+  const steps = []; let skip = 0;
+  addEventListener('popstate', () => {
+    if (skip) { skip--; return; }
+    const s = steps.pop(); if (!s) return;
+    if (s.dead) { if (steps.length) history.back(); return; }
+    s.popping = true; s.undo();
+  });
+  return {
+    push(kind, undo) { steps.push({ kind, undo }); history.pushState({ paddock: steps.length }, ''); },
+    /** The last live step of this kind was undone some other way. */
+    drop(kind) {
+      const i = steps.findLastIndex((x) => x.kind === kind && !x.dead); if (i < 0) return;
+      if (i === steps.length - 1) { steps.pop(); skip++; history.back(); } else steps[i].dead = true;
+    },
+    /** This step and all above it, at once: a window closed with what was done in it. */
+    dropFrom(kind) {
+      const i = steps.findLastIndex((x) => x.kind === kind); if (i < 0) return;
+      const n = steps.length - i; steps.length = i; skip++; history.go(-n);
+    },
+    has: (kind) => steps.some((x) => x.kind === kind && !x.dead),
+  };
+})();
 const touch = matchMedia('(pointer: coarse)').matches;
 
 let state = { projects: [], tabs: [], devices: [] };
@@ -76,7 +101,16 @@ $('signOut').onclick = async () => {
 // ---------- install as an app. The browser offers it only on a secure address (HTTPS or localhost); elsewhere the button says so.
 let offer = null; // the browser's own install question, kept until the button is pressed
 const isApp = matchMedia('(display-mode: standalone)');
-const drawInstall = () => { $('install').hidden = !!POP || isApp.matches || !!navigator.standalone; };
+let untrusted = false; // on Paddock's own certificate, which this browser doesn't trust yet: it offers the certificate before the app
+const drawInstall = () => { $('install').hidden = !!POP || untrusted || isApp.matches || !!navigator.standalone; $('certButton').hidden = !!POP || !untrusted; };
+// Browsers refuse a service worker on an address whose certificate they don't trust.
+if (!POP && location.protocol === 'https:' && navigator.serviceWorker) {
+  navigator.serviceWorker.register('/sw.js').catch(async (e) => {
+    if (!/SSL|certificate/i.test(e.message)) return;
+    try { untrusted = !!(await (await fetch('/api/signin')).json()).ownCert; } catch { /* offline */ }
+    drawInstall();
+  });
+}
 const MOD = /Mac/.test(navigator.platform) ? 'metaKey' : 'ctrlKey'; // of the app's own keys, see appKeys()
 const appHint = (text, key) => (isApp.matches ? `${text} (${MOD === 'ctrlKey' ? 'Ctrl+' : '⌘'}${key})` : text);
 const drawApp = () => { drawInstall(); $('add').title = appHint('New tab', 'T') + (isApp.matches ? `\n${appHint('Reopen closed tab', MOD === 'ctrlKey' ? 'Shift+T' : '⇧T')}` : ''); };
@@ -90,8 +124,19 @@ $('install').onclick = async () => {
     ? (touch ? 'Press Share in Safari, then Add to Home Screen.' : 'In Safari, choose File, then Add to Dock.')
     : isSecureContext ? "Open the browser's menu and choose Install app or Add to Home screen. If it isn't there, Paddock may already be installed, or this browser can't install apps."
     : `This address (${location.host}) isn't secure, so the browser won't install Paddock as an app. It needs an https:// address.`;
-  $('installCert').hidden = true; $('installer').showModal();
-  try { $('installCert').hidden = !(await (await fetch('/api/signin')).json()).ownCert; } catch { /* offline */ }
+  $('installTitle').textContent = 'Install Paddock'; $('installCert').hidden = true; $('installer').showModal();
+};
+$('certButton').onclick = () => {
+  hideDrawer();
+  const ua = navigator.userAgent; const b = (t) => `<b>${t}</b>`;
+  $('installTitle').textContent = "Install Paddock's certificate";
+  $('installHow').textContent = "This device doesn't trust Paddock's address yet, so the browser warns about it and won't install Paddock as an app. Install the certificate once, and both go away.";
+  $('certHow').innerHTML = /Android/.test(ua) ? `Then search Settings for ${b('CA certificate')}, choose ${b('Install a certificate')}, then ${b('CA certificate')}, and pick paddock.crt. Close Paddock and open it again.`
+    : /iPhone|iPad/.test(ua) ? `Then open Settings, ${b('Profile Downloaded')}, and install it. After that, turn on Paddock in Settings → General → About → ${b('Certificate Trust Settings')}.`
+    : /Macintosh/.test(ua) ? `Then open it, add it to your keychain, double-click ${b('Paddock')} in Keychain Access and set ${b('When using this certificate')} to Always Trust.`
+    : /Windows/.test(ua) ? `Then open it, choose ${b('Install Certificate')}, Current User, and put it in ${b('Trusted Root Certification Authorities')}.`
+    : `Then in Chrome open Settings → Privacy and security → Security → ${b('Manage certificates')}, and import it under your own authorities, trusted for websites. Restart the browser.`;
+  $('installCert').hidden = false; $('installer').showModal();
 };
 $('installClose').onclick = () => $('installer').close();
 
@@ -102,6 +147,25 @@ if (touch) showKeys(false); // a tap on the terminal brings them
 function keyboard(t, on) {
   t.textarea.inputMode = on ? '' : 'none';
   t.blur(); t.focus(); // the phone looks at inputmode only as the focus arrives
+}
+// And gets it back whenever it went nowhere: after a menu, the image editor, a question, or a tap on the tab bar.
+if (touch) {
+  const keep = () => {
+    const a = document.activeElement;
+    if ((a && a !== document.body) || document.hidden || document.querySelector('dialog[open]') || popped.has(active)) return;
+    const t = panes.get(active)?.term; if (!t) return;
+    t.textarea.inputMode = 'none'; t.focus(); // without opening the keyboard
+  };
+  document.addEventListener('focusout', () => setTimeout(keep, 0));
+  // Also when Paddock opens or is come back to: then focus was never lost here, so nothing above runs. Again a little later, once the tab is shown.
+  const soon = () => { setTimeout(keep, 0); setTimeout(keep, 600); };
+  document.addEventListener('visibilitychange', soon); addEventListener('pageshow', soon); addEventListener('focus', soon);
+  window.keepFocus = soon;
+  // Focus given before any tap may not get an input session from Android: give it again on the first touch, keyboard still closed.
+  addEventListener('pointerdown', () => setTimeout(() => {
+    const t = panes.get(active)?.term;
+    if (t && document.activeElement === t.textarea && t.textarea.inputMode === 'none') { t.blur(); t.focus(); }
+  }, 350), { once: true, capture: true });
 }
 
 /** Put text on the clipboard. Browsers offer the modern way on secure addresses only. */
@@ -114,6 +178,7 @@ async function copyText(text) {
 }
 
 // ---------- one terminal
+const PING = '\0\0' + JSON.stringify({ type: 'ping' }); const PONG = '\0\0' + JSON.stringify({ type: 'pong' });
 class Pane {
   constructor(tab) {
     this.tab = tab;
@@ -164,13 +229,13 @@ class Pane {
     this.takeFiles();
     this.openLinks();
     this.takeCopies();
-    if (touch) this.tapForKeys();
+    if (touch) { this.tapForKeys(); this.catchSetText(); }
     this.watch = new ResizeObserver(() => {
       if (!sizing) return this.resize();
       this.soon ||= setTimeout(() => { this.soon = null; this.resize(); }, 80); // a line is being dragged: not on every step
     });
     this.watch.observe(this.host);
-    this.delay = 1000;
+    this.delay = 1000; this.held = ''; this.doubt = false;
     if (popped.has(tab.id)) this.away(); else this.connect();
   }
 
@@ -184,6 +249,24 @@ class Pane {
       keyboard(this.term, !shown);
       showKeys(!shown);
     });
+  }
+
+  /** A dictation app with no input session (as after a reload, before the first tap) may set the text box's text directly, with no key
+   *  or input event that xterm reads. Such text is sent from here, once, and the box emptied. Typing, composing and pasting go as before. */
+  catchSetText() {
+    const ta = this.term.textarea; let seen = ta.value; let keyAt = 0;
+    const mark = () => { keyAt = performance.now(); };
+    for (const t of ['keydown', 'compositionstart', 'compositionupdate', 'compositionend', 'paste', 'cut']) ta.addEventListener(t, mark, true);
+    const look = () => {
+      const now = ta.value;
+      if (now === seen) return;
+      if (performance.now() - keyAt < 400) { seen = now; return; } // xterm's own: it came with a key, a composition or a paste
+      const text = now.startsWith(seen) ? now.slice(seen.length) : now;
+      ta.value = ''; seen = '';
+      if (text && !/[\x00-\x08\x0e-\x1f]/.test(text)) this.type(text.replace(/\r?\n$/, '\r'));
+    };
+    ta.addEventListener('input', (e) => { if (['insertText', 'insertCompositionText', 'insertFromPaste', 'insertFromDrop', 'deleteContentBackward', 'deleteContentForward'].includes(e.inputType)) { seen = ta.value; mark(); return; } setTimeout(look, 0); });
+    setInterval(() => { if (document.activeElement === ta) look(); }, 300); // some ways in give no event at all
   }
 
   /** A click on a web address opens it here, in this browser: a program in the terminal may run on a device without one. On a file name it shows the file. */
@@ -284,6 +367,7 @@ class Pane {
       let r;
       try { r = await fetch(`/api/tabs/${this.tab.id}/file?${new URLSearchParams([...new Set(names)].map((p) => ['path', p]))}`); } catch { throw new Error("Paddock can't be reached."); }
       if (!r.ok) throw new Error((await r.json()).error);
+      if (r.headers.get('X-Folder')) { const { folder } = await r.json(); this.hint(); showFiles(this.tab.device, folder, this.tab.id); return; } // a folder opens in Files
       const file = await r.blob(); this.hint();
       await viewFile(decodeURIComponent(r.headers.get('X-Path')), file, this.tab.device);
     } catch (e) { this.hint(e.message, 5000); }
@@ -311,12 +395,10 @@ class Pane {
   async addFiles(files) {
     let sent = 0;
     for (const [i, file] of files.entries()) {
-      if (!this.ready) return this.hint('This tab is not connected.', 5000);
-      let f = file;
+      let f = file; // sent over its own request: the terminal's connection is only needed for the paste, and is waited for then
       if (painter.editable(f)) { // drawn on, highlighted or cropped first
         f = await painter.edit(f, files.length > 1 ? `Image ${i + 1} of ${files.length}` : 'Edit image', files.length > 1);
         if (!f) continue;
-        if (!this.ready) return this.hint('This tab is not connected.', 5000);
       }
       this.hint(`Adding ${f.type.startsWith('image/') ? 'image' : f.name}${files.length > 1 ? ` ${i + 1} of ${files.length}` : ''}…`);
       try {
@@ -325,6 +407,7 @@ class Pane {
         catch { throw new Error(`Couldn't send ${f.name}.`); }
         const data = await r.json();
         if (!r.ok) throw new Error(data.error);
+        if (!await this.live()) throw new Error(`This tab couldn't reconnect. The file is at ${data.path}`);
         if (sent++) this.term.paste(' ');
         this.term.paste(data.path);
       } catch (e) { return this.hint(e.message, 6000); }
@@ -365,16 +448,19 @@ class Pane {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = this.ws = new WebSocket(`${proto}://${location.host}/ws/${this.tab.id}?cols=${this.term.cols}&rows=${this.term.rows}&v=${document.documentElement.dataset.v}`);
     if (this.old) this.old.close();
-    setTimeout(() => { if (ws === this.ws && !this.ready && ws.readyState < 2 && (this.note.hidden || this.note.dataset.gone)) this.linking('Connecting…'); }, 500);
+    setTimeout(() => { if (ws === this.ws && !this.ready && ws.readyState < 2 && (this.note.hidden || this.note.dataset.gone)) this.linking(this.lost ? 'Reconnecting…' : 'Connecting…'); }, this.lost ? 1200 : 500); // a quick reconnect shows nothing
     setTimeout(() => { if (ws === this.ws && !this.ready && ws.readyState < 2) ws.onclose({ code: 0 }); }, 15000); // stuck: try a new one
     let first = true;
     ws.onmessage = ({ data }) => {
       if (ws !== this.ws) return;
+      this.heard = performance.now();
+      if (this.doubt) { this.doubt = false; this.flush(); } // it answered: it is there
+      if (data === PONG) return;
       if (first) { first = false; this.term.reset(); }
       if (data.startsWith('\0\0')) {
         const f = JSON.parse(data.slice(2));
         if (f.type === 'history') return this.refill(f.text);
-        this.ready = true; this.delay = 1000; this.say(); this.resize(true); drawStatus(); this.front();
+        this.ready = true; this.delay = 1000; this.lost = false; this.doubt = false; this.flush(); this.say(); this.resize(true); drawStatus(); this.front();
         if (active === this.tab.id && !touch && !document.querySelector('dialog[open]')) this.term.focus();
         return;
       }
@@ -384,15 +470,35 @@ class Pane {
     ws.onclose = ({ code }) => {
       if (ws !== this.ws) return;
       this.ready = false; drawStatus();
-      if (code === 4004) { load().catch(() => {}); return this.ended(); }
+      if (code === 4004) { this.held = ''; load().catch(() => {}); return this.ended(); }
       if (code === 4401) return location.reload();
+      clearTimeout(this.checking);
+      if (code !== 4002 && !this.lost && !document.hidden) { this.lost = true; return this.connect(); } // lost just now: at once, and quietly
       this.linking(code === 4002 ? `Can't reach ${deviceName(this.tab.device)}. Trying again…` : 'Connection lost. Reconnecting…');
       clearTimeout(this.retry); this.retry = setTimeout(() => { this.retry = null; this.connect(); }, this.delay);
       this.delay = Math.min(this.delay * 2, 10000);
     };
   }
 
-  wake() { if (this.retry) { this.delay = 1000; this.connect(); } }
+  wake() { if (this.retry) { this.delay = 1000; this.connect(); } else if (this.ready) { this.doubt = true; this.check(1500); } } // typing waits until it answers
+  /** Resolves true once the connection is there and answers, reconnecting if it must: a phone back from its camera has often lost it. */
+  async live(ms = 20000) {
+    const end = performance.now() + ms; const wait = () => new Promise((ok) => setTimeout(ok, 50));
+    if (this.ready && this.ws?.readyState === 1) {
+      const ws = this.ws; const asked = performance.now(); ws.send(PING);
+      while (performance.now() < asked + 1500) { if (this.heard > asked) return true; if (ws !== this.ws) break; await wait(); }
+      if (ws === this.ws) { this.lost = true; this.connect(); }
+    } else if (this.retry) { this.delay = 1000; this.connect(); }
+    if (!this.ready) this.hint('Reconnecting…');
+    while (performance.now() < end) { if (this.ready && this.ws?.readyState === 1) return true; if (!this.ws && !this.retry) return false; await wait(); }
+    return false;
+  }
+  /** A connection a phone dropped in the background can look open for minutes. Ask, and start a new one when there is no answer. */
+  check(wait) {
+    const ws = this.ws; if (!this.ready || ws?.readyState !== 1 || this.checking) return;
+    const asked = performance.now(); ws.send(PING);
+    this.checking = setTimeout(() => { this.checking = null; if (ws === this.ws && !(this.heard > asked)) { this.lost = true; this.connect(); } }, wait);
+  }
 
   /** The tab lives in its own window now. */
   away() {
@@ -411,6 +517,7 @@ class Pane {
 
   async restart(resume) {
     this.say('Starting…');
+    this.held = ''; // typed into the ended one
     try { await api('POST', `tabs/${this.tab.id}/restart`, { cols: this.term.cols, rows: this.term.rows, continue: resume }); this.connect(); }
     catch (e) { this.say(e.message, 'Try again', () => this.restart(resume)); }
   }
@@ -435,7 +542,17 @@ class Pane {
   /** Used here now: the session takes this screen's size. It stays live on the others. */
   front() { if (!document.hidden && active === this.tab.id) this.send('\0\0' + JSON.stringify({ type: 'front' })); }
 
-  send(s) { if (this.ready && this.ws?.readyState === 1) this.ws.send(s); }
+  /** Typing that can't go yet waits here: while it reconnects, and just after coming back, until the connection has answered. */
+  send(s) {
+    if (this.ready && this.ws?.readyState === 1 && !this.doubt) return this.ws.send(s);
+    if (s.startsWith('\0\0') || !this.ws) return; // its own messages: a new connection sends them again. In another window: typed there
+    this.held = (this.held + s).slice(-100000);
+    if (this.doubt) this.check(1500);
+  }
+  flush() {
+    if (!this.held || !this.ready || this.ws?.readyState !== 1 || this.doubt) return;
+    const s = this.held; this.held = ''; this.ws.send(s);
+  }
 
   type(d) {
     if (d.length === 1 && (held.ctrl || held.alt)) {
@@ -725,6 +842,7 @@ function drawBeside() {
     const row = el('div', { className: 'project' }, glyph(t),
       el('button', { className: 'open', onclick: () => { hideBeside(); hideDrawer(); goTo(t); } }, t.name, el('span', { textContent: t.agentName || '' })));
     row.dataset.id = t.id;
+    if (t.parent && state.tabs.some((x) => x.id === t.parent)) row.classList.add('child'); // under the tab whose agent opened it
     if (t.id === active) { row.dataset.on = ''; row.querySelector('.open').ariaCurrent = 'page'; }
     addLight(row);
     return row;
@@ -777,9 +895,26 @@ function showCtx(e, label, rows) {
 }
 const focusCtx = () => { if (!touch) $('ctx').querySelector('.open')?.focus(); }; // for the arrow keys; a finger lifting would take it away again
 const fill = (rows) => { if ($('ctx').hidden) return; const at = $('ctx').getBoundingClientRect(); $('ctx').replaceChildren(...rows); $('ctx').style.top = `${Math.max(6, Math.min(at.top, innerHeight - $('ctx').offsetHeight - 6))}px`; };
+/** A row in a menu that opens the file explorer. `where` gives the folder, which may take a moment. */
+function filesRow(text, device, where, tab) {
+  return el('div', { className: 'project' }, el('span', { className: 'glyph', innerHTML: '<svg viewBox="0 0 16 16"><path d="M2 4.500A1.500 1.500 0 0 1 3.500 3h2.800l1.400 1.600h4.800A1.500 1.500 0 0 1 14 6.100v5.400a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 11.500z"/></svg>' }),
+    el('button', { className: 'open', role: 'menuitem', onclick: async () => { hideCtx(); hideDrawer(); showFiles(device, await where(), tab); } }, text));
+}
+/** The folder a tab's shell is in now, or the one it opened in. */
+const tabFolder = (t) => api('GET', `tabs/${t.id}/cwd`).then((r) => r.path, () => t.path);
+/** `tab`: the one it was opened from. In a container the explorer works as that tab's user. */
+function showFiles(device, path, tab) { files.open(device, path, tab); }
+/** A new tab in a folder the explorer is showing, with a shell. */
+async function terminalHere(device, path) {
+  const size = panes.get(active)?.term || { cols: 120, rows: 32 };
+  try {
+    const t = await api('POST', 'tabs', { place: `home:${device}`, agent: 'shell', folder: path, cols: size.cols, rows: size.rows, after: active });
+    active = t.id; await load(); show(t.id);
+  } catch (e) { await ask("Couldn't open a tab there", e.message, 'OK'); }
+}
 async function tabMenu(e, t) {
   const me = { id: t.agent, command: t.command };
-  const head = [ctxRow(t.place, me, 'New chat', t.agentName || '', t.id), el('hr'), el('p', { textContent: 'New chat with' })];
+  const head = [ctxRow(t.place, me, 'New chat', t.agentName || '', t.id), filesRow('Show in Files', t.device, () => tabFolder(t), t.id), el('hr'), el('p', { textContent: 'New chat with' })];
   showCtx(e, `${t.name} menu`, [...head, el('p', { textContent: `Looking for agents on ${deviceName(t.device)}…` })]);
   let list; try { list = await agentsOf(t.device); } catch (err) { return fill([...head, el('p', { textContent: err.message })]); }
   const others = list.filter((a) => a.id !== t.agent);
@@ -788,10 +923,14 @@ async function tabMenu(e, t) {
 }
 async function projectMenu(e, p) {
   const id = p.last || state.tabs.findLast((t) => t.place === p.id)?.agent;
-  showCtx(e, `${p.name} menu`, [el('p', { textContent: p.name })]);
-  let list; try { list = await agentsOf(p.device); } catch (err) { return fill([el('p', { textContent: p.name }), el('p', { textContent: err.message })]); }
+  const browse = [filesRow('Show in Files', p.device, async () => p.path)];
+  showCtx(e, `${p.name} menu`, [el('p', { textContent: p.name }), ...browse]);
+  let list; try { list = await agentsOf(p.device); } catch (err) { return fill([el('p', { textContent: p.name }), ...browse, el('p', { textContent: err.message })]); }
   const a = list.find((x) => x.id === id) || list[0];
-  fill([el('p', { textContent: p.name }), a ? ctxRow(p.id, a, 'New chat', a.name) : el('p', { textContent: `No agents on ${deviceName(p.device)}` })]);
+  if (!a) return fill([el('p', { textContent: p.name }), ...browse, el('p', { textContent: `No agents on ${deviceName(p.device)}` })]);
+  const others = list.filter((x) => x !== a); // as on a tab: the one used there last, then the others
+  fill([el('p', { textContent: p.name }), ctxRow(p.id, a, 'New chat', a.name), ...browse,
+    ...(others.length ? [el('hr'), el('p', { textContent: 'New chat with' }), ...others.map((x) => ctxRow(p.id, x, x.name))] : [])]);
   focusCtx();
 }
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#ctx')) hideCtx(); }, true);
@@ -834,7 +973,8 @@ function drawStatus() {
   if (agent.style.background.includes('--plain')) agent.style.color = 'var(--bg)'; // the opposite of black or white
   const away = popped.has(t.id) && !POP;
   const device = el('span', { className: 'device1' }, deviceIcon(t.device), deviceName(t.device));
-  bar.replaceChildren(agent, device, el('span', { className: 'path' }, icon('folder'), el('span', { textContent: t.path })),
+  const folder = el('button', { className: 'path', title: 'Show in Files', onclick: async () => showFiles(t.device, await tabFolder(t), t.id) }, icon('folder'), el('span', { textContent: t.path }));
+  bar.replaceChildren(agent, device, folder,
     ...(p.ready || away ? [] : [el('span', { className: 'lost', textContent: 'Not connected' })]),
     el('span', { className: 'size', textContent: `${p.term.cols} × ${p.term.rows}` }),
     el('span', { className: 'font' }, fontButton('A−', 'Smaller text', -1), el('button', { textContent: fontSize, ariaLabel: `Text size ${fontSize}. Reset`, title: 'Reset text size', onclick: () => setFont(FONT.normal) }), fontButton('A+', 'Larger text', 1)));
@@ -842,7 +982,15 @@ function drawStatus() {
 
 // The sidebar: docked on a wide screen (remembered), a drawer on a phone.
 const narrow = matchMedia('(max-width: 700px)');
-const side = (on) => $('app').classList.toggle('noside', !on);
+const side = (on) => {
+  const was = !$('app').classList.contains('noside');
+  $('app').classList.toggle('noside', !on);
+  if (narrow.matches && on !== was) { if (on) backSteps.push('side', () => side(false)); else backSteps.drop('side'); } // the drawer on a phone is a Back step
+};
+// Every window is a Back step; closing one takes its step, and those made inside it, out.
+for (const d of document.querySelectorAll('dialog')) {
+  new MutationObserver(() => { if (d.open) backSteps.push(`dialog:${d.id}`, () => d.close()); else backSteps.dropFrom(`dialog:${d.id}`); }).observe(d, { attributes: true, attributeFilter: ['open'] });
+}
 const hideDrawer = () => { if (narrow.matches) side(false); };
 $('toggle').onclick = () => {
   const on = $('app').classList.contains('noside');
@@ -1003,7 +1151,10 @@ function projectOf(t) {
 /** The line of text above each terminal. In a split: drag it to move the terminal. */
 function drawHead(p, t) {
   const split = shown().length > 1;
-  p.head.replaceChildren(tabGlyph(t), el('span', { className: 'name', textContent: projectOf(t) }), el('span', { className: 'at', textContent: t.path }),
+  const browse = el('button', { className: 'browse', innerHTML: '<svg viewBox="0 0 16 16"><path d="M2 4.500A1.500 1.500 0 0 1 3.500 3h2.800l1.400 1.600h4.800A1.500 1.500 0 0 1 14 6.100v5.400a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 11.500z"/></svg><span>Explore Files</span>',
+    title: 'Explore Files', ariaLabel: `Explore the files in ${t.name}'s folder`, onpointerdown: (e) => e.stopPropagation(),
+    onclick: async () => { browse.classList.add('down'); try { showFiles(t.device, await tabFolder(t), t.id); } finally { setTimeout(() => browse.classList.remove('down'), 150); } } });
+  p.head.replaceChildren(tabGlyph(t), el('span', { className: 'name', textContent: projectOf(t) }), el('span', { className: 'at', textContent: t.path }), browse,
     ...(split ? [el('button', { innerHTML: CROSS, title: 'Take out of the split (the tab stays open)', ariaLabel: `Take ${t.name} out of the split`, onclick: () => unsplit(t.id) })] : []));
   p.head.title = `${projectOf(t)}: ${where(t)}`;
   if (!split) { p.head.onpointerdown = null; return; }
@@ -1075,6 +1226,8 @@ function render() {
     const n = / (\d{1,3})$/.exec(project && t.name.startsWith(project) ? t.name.slice(project.length) : t.name)?.[1] || '';
     if (project || n) tab.querySelector('.glyph').dataset.n = (project ? projectLetters(project) : '') + n;
     tab.dataset.id = t.id;
+    const parent = t.parent && state.tabs.find((x) => x.id === t.parent);
+    if (parent) { tab.classList.add('child'); tab.title += `\nOpened by the agent in ${parent.name}`; }
     addLight(tab);
     if (visible.length > 1 && visible.includes(t.id)) tab.dataset.shown = '';
     if (t.id === active) { tab.dataset.on = ''; tab.querySelector('.pick').ariaCurrent = 'page'; }
@@ -1176,6 +1329,7 @@ function drawAll(now) {
       el('button', { className: 'open', onclick: () => { $('switcher').close(); show(t.id); } }, t.name, el('span', { textContent: `${deviceName(t.device)} · ${t.path}` })),
       el('button', { className: 'x', innerHTML: CROSS, ariaLabel: `Close ${t.name}`, onclick: () => closeTab(t) }));
     row.dataset.id = t.id;
+    if (t.parent && state.tabs.some((x) => x.id === t.parent)) row.classList.add('child'); // under the tab whose agent opened it
     if (t.id === active) { row.dataset.on = ''; row.querySelector('.open').ariaCurrent = 'page'; }
     addLight(row);
     return row;
@@ -1224,9 +1378,65 @@ function load() {
     if (n !== loading) return latest; // something newer happened meanwhile: done when that is in
     const same = JSON.stringify(next) === JSON.stringify(state);
     state = next; setOrder(next.recent);
-    if (!same) render();
+    if (!same) { render(); drawArts(); }
   })();
 }
+
+// ---------- artifacts: pages agents made. A list, like Open tabs, and each page in a window of its own, with its versions.
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(); };
+const madeBy = (by) => (by ? `${by.agent} in ${by.name}` : 'an agent');
+let art = null; // the one open: { slug, meta, at: which version }
+function drawArts() {
+  const list = state.artifacts || [];
+  $('artsButton').hidden = !!POP || !list.length;
+  $('artsNew').hidden = !list.some((a) => a.updated > Number(localStorage.getItem('artsSeen') || 0)); // changed since the list was last opened
+  if ($('arts').open) {
+    $('artList').replaceChildren(...list.map((a) => {
+      const row = el('div', { className: 'project' }, el('span', { className: 'glyph', innerHTML: '<svg viewBox="0 0 16 16"><rect x="2.500" y="2.500" width="11" height="11" rx="2"/><path d="M2.500 6h11M6 6v7.500"/></svg>' }),
+        el('button', { className: 'open', onclick: () => openArt(a.slug) }, a.title, el('span', { textContent: `${madeBy(a.by)} · ${a.version} · ${ago(a.updated)}` })));
+      row.dataset.slug = a.slug;
+      return row;
+    }));
+  }
+  if (art && $('artView').open) { // a new version while it is open: shown, if the live one was
+    const now = list.find((a) => a.slug === art.slug);
+    if (!now) { $('artView').close(); return; }
+    if (now.version !== art.meta.versions.at(-1).id) {
+      const wasLive = art.at === art.meta.versions.length - 1;
+      api('GET', `artifacts/${art.slug}`).then((m) => { if (art?.slug !== m.slug) return; art.meta = m; if (wasLive) art.at = m.versions.length - 1; drawArt(); }, () => {});
+    }
+  }
+}
+function drawArt() {
+  const m = art.meta; const v = m.versions[art.at]; const url = `/artifacts/${m.slug}/${v.id}`;
+  $('artTitle').textContent = m.title;
+  $('artWhere').textContent = `${madeBy(v.by)} · ${ago(v.at)}${v.label ? ` · ${v.label}` : ''}`;
+  $('artVersion').textContent = `${v.id} of ${m.versions.length}`;
+  $('artPrev').disabled = art.at === 0; $('artNext').disabled = art.at === m.versions.length - 1;
+  if ($('artFrame').getAttribute('src') !== url) $('artFrame').src = url;
+  $('artOpen').href = url;
+}
+async function openArt(slug) {
+  let m; try { m = await api('GET', `artifacts/${slug}`); } catch (e) { await ask("Can't open that artifact", e.message, 'OK'); return; }
+  art = { slug, meta: m, at: m.versions.length - 1 };
+  $('arts').close(); hideDrawer(); drawArt();
+  if (!$('artView').open) $('artView').showModal();
+}
+$('artsButton').onclick = () => { hideDrawer(); localStorage.setItem('artsSeen', Date.now()); $('arts').showModal(); drawArts(); };
+$('artsClose').onclick = () => $('arts').close();
+$('artPrev').onclick = () => { if (art.at > 0) { art.at--; drawArt(); } };
+$('artNext').onclick = () => { if (art.at < art.meta.versions.length - 1) { art.at++; drawArt(); } };
+$('artClose').onclick = () => $('artView').close();
+$('artView').addEventListener('close', () => { art = null; $('artFrame').removeAttribute('src'); $('artFrame').src = 'about:blank'; });
+$('artDelete').onclick = async () => {
+  const a = art; if (!a) return;
+  if (!await ask(`Delete ${a.meta.title}?`, 'All its versions go. Agents can\'t bring it back.', 'Delete', 'Keep')) return;
+  try { await api('DELETE', `artifacts/${a.slug}`); } catch (e) { await ask("Couldn't delete it", e.message, 'OK'); return; }
+  $('artView').close(); await load();
+};
+// A link an agent gave: …/#artifact=<slug>
+const artFromLink = () => { const slug = /^#artifact=([0-9a-f]{12})$/.exec(location.hash)?.[1]; if (!slug) return; history.replaceState(null, '', location.pathname + location.search); openArt(slug); };
+addEventListener('hashchange', artFromLink);
 
 /** A question with two answers. Without `no` it only tells something. */
 function ask(title, text, yes, no) {
@@ -1580,10 +1790,10 @@ $('viewClose').onclick = () => $('viewer').close();
 $('viewer').addEventListener('close', () => { zoom.off(); $('viewBody').replaceChildren(); URL.revokeObjectURL(viewing); viewing = ''; });
 
 // On a phone the dialogs are sheets: tap outside to close, or drag one down from anywhere. What is scrolled inside goes back to its top first.
-for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('viewer'), $('ask')]) {
+for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('viewer'), $('ask'), $('arts'), $('artView'), $('files')]) {
   const head = d.querySelector('h2');
   let g = null; // the drag: where it started, and how far down it is
-  d.addEventListener('click', (e) => { if (e.target === d && (d === $('menu') || d === $('switcher') || d === $('settings') || d === $('installer') || d === $('viewer'))) d.close(); });
+  d.addEventListener('click', (e) => { if (e.target === d && (d === $('menu') || d === $('switcher') || d === $('settings') || d === $('installer') || d === $('viewer') || d === $('arts'))) d.close(); });
   const start = (x, y) => { g = { x, y, down: 0, on: false, trail: [[performance.now(), 0]] }; };
   const move = (y) => {
     const down = g.down = Math.max(0, y - g.y);
@@ -1753,7 +1963,12 @@ $('editPlace').onclick = () => edit(state.projects.find((p) => p.id === placeId)
 $('removeDevice').onclick = () => removeDevice(state.devices.find((d) => d.id === homeDevice));
 $('newSide').onclick = () => edit(null, true);
 $('add').onclick = openMenu;
-for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('viewer')]) d.addEventListener('close', () => { const t = panes.get(active)?.term; if (!t || document.querySelector('dialog[open]')) return; if (touch) keyboard(t, false); else t.focus(); });
+// Files, at the top: the folder the open tab's shell is in now; with no tab open, home on this machine.
+$('filesTop').onclick = async () => {
+  const t = state.tabs.find((x) => x.id === active);
+  if (t) showFiles(t.device, await tabFolder(t), t.id); else showFiles(homeDevice || state.devices[0]?.id, '~');
+};
+for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('viewer'), $('arts'), $('artView'), $('files')]) d.addEventListener('close', () => { const t = panes.get(active)?.term; if (!t || document.querySelector('dialog[open]')) return; if (touch) keyboard(t, false); else t.focus(); });
 
 // ---------- the keys a phone keyboard doesn't have, right above it
 const CURSOR = { Up: 'A', Down: 'B', Right: 'C', Left: 'D', End: 'F', Home: 'H' };
@@ -1844,8 +2059,9 @@ const refresh = () => { if (!document.hidden) load().catch(() => {}); };
 setInterval(refresh, 2000);
 addEventListener('focus', () => panes.get(active)?.front());
 document.addEventListener('visibilitychange', () => { refresh(); panes.get(active)?.front(); });
-// Phones cut connections in the background. Reconnect at once on coming back instead of waiting out the pause between tries.
+// Phones cut connections in the background. Coming back, each tab checks its own at once, and reconnects without waiting out the pause between tries.
 const wake = () => { if (!document.hidden) for (const p of panes.values()) p.wake(); };
-document.addEventListener('visibilitychange', wake); addEventListener('online', wake); addEventListener('pageshow', wake);
+document.addEventListener('visibilitychange', wake); addEventListener('online', wake); addEventListener('pageshow', wake); addEventListener('focus', wake);
+setInterval(() => { if (!document.hidden) for (const p of panes.values()) p.check(5000); }, 20000); // a network that changed under it
 // Give popped-out windows a moment to say they are there, so the main page doesn't take their terminals.
-new Promise((r) => setTimeout(r, POP ? 0 : 120)).then(load).finally(booted).then(() => { if (!state.tabs.length && !POP) openMenu(); }, (e) => { $('menuErr').textContent = e.message; $('menu').showModal(); });
+new Promise((r) => setTimeout(r, POP ? 0 : 120)).then(load).finally(booted).then(() => { window.keepFocus?.(); if (!POP && location.hash.startsWith('#artifact=')) artFromLink(); else if (!state.tabs.length && !POP) openMenu(); }, (e) => { $('menuErr').textContent = e.message; $('menu').showModal(); });

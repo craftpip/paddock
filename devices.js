@@ -1,6 +1,6 @@
 // Runs tmux on a device: directly on this machine, over SSH on the others.
 // Paddock uses its own tmux server (`-L paddock`) and never reads or edits the user's ~/.tmux.conf.
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const path = require('path');
 const pty = require('node-pty');
 
@@ -225,10 +225,10 @@ f=$f/${q(name)}; cat >"$f" && [ "$(wc -c <"$f")" -eq ${data.length} ] || { rm -f
 async function getFile(d, session, { names, dir, user, max }, dataDir) {
   const look = `at=$1; top=$(cd "$at" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null); own=$2; shift 2; folder=
 case $own in "~") own=$HOME;; "~/"*) own=$HOME/\${own#"~/"};; esac
-out() { [ -d "$1" ] && folder=1; [ -f "$1" ] || return 0; [ -r "$1" ] || exit 51
+out() { [ -d "$1" ] && [ -z "$folder" ] && { folder=$(cd "$1" 2>/dev/null && pwd) || folder=$1; }; [ -f "$1" ] || return 0; [ -r "$1" ] || exit 51
 n=$(($(wc -c <"$1"))); printf '%s\\n%s\\n' "$1" "$n"; [ "$n" -gt ${max} ] || cat "$1"; exit 0; }
 for p in "$@"; do case $p in "~/"*) out "$HOME/\${p#"~/"}";; /*) out "$p";; *) for b in "$at" "$top" "$own"; do [ -z "$b" ] || out "$b/$p"; done;; esac; done
-[ -z "$folder" ] || exit 50
+[ -z "$folder" ] || { printf '%s\\n' "$folder"; exit 50; }
 [ -z "$top" ] || for p in "$@"; do case $p in /*|"~"*|.*/*) ;; *)
 found=$(cd "$top" && git -c core.quotePath=false ls-files -co --exclude-standard -- ":(glob)**/$p" 2>/dev/null | head -n 2)
 [ "$(printf '%s\\n' "$found" | wc -l)" -eq 1 ] && [ -n "$found" ] && out "$top/$found";; esac; done; exit 49`;
@@ -239,6 +239,64 @@ found=$(cd "$top" && git -c core.quotePath=false ls-files -co --exclude-standard
   const a = r.out.indexOf(10); const b = r.out.indexOf(10, a + 1);
   return r.code === 0 && b > 0 ? { ...r, path: r.out.toString('utf8', 0, a), size: +r.out.toString('utf8', a + 1, b), data: r.out.subarray(b + 1) } : r;
 }
+
+// ---------- the file explorer. Every path from the browser is quoted with qPath; names with q.
+/** The script as it runs on the device: in a container through docker exec, as `user` (uid:gid) when given. */
+const inside = (d, script, user) => (d.container ? `docker exec -i ${user ? `-u ${q(user)} ` : ''}${q(d.container)} sh -c ${q(script)}` : script);
+/** What is in a folder: { at, home, entries: [{ name, type: 'dir' | 'file' | 'link', dir, size, mtime }] }. 41: no such folder, 51: can't be read. */
+async function listDir(d, dir, user, dataDir) {
+  const r = await run(d, inside(d, `cd ${qPath(dir)} 2>/dev/null || { [ -d ${qPath(dir)} ] && exit 51; exit 41; }; [ -r . ] && [ -x . ] || exit 51; pwd; printf '%s\\n' "$HOME"
+if find . -maxdepth 0 -printf '' >/dev/null 2>&1; then find . -mindepth 1 -maxdepth 1 -printf '%y\\t%Y\\t%s\\t%T@\\t%f\\0' 2>/dev/null
+else for f in .* *; do case $f in .|..) continue;; esac; [ -e "$f" ] || [ -L "$f" ] || continue
+if [ -L "$f" ]; then y=l; elif [ -d "$f" ]; then y=d; else y=f; fi; if [ -d "$f" ]; then Y=d; elif [ -e "$f" ]; then Y=f; else Y=N; fi
+t=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0); z=0; [ -f "$f" ] && z=$(wc -c <"$f" 2>/dev/null | tr -d ' ')
+printf '%s\\t%s\\t%s\\t%s\\t%s\\0' "$y" "$Y" "\${z:-0}" "$t" "$f"; done; fi; true`, user), dataDir, 30000);
+  if (r.code) return r;
+  const a = r.out.indexOf('\n'); const b = r.out.indexOf('\n', a + 1);
+  const entries = [];
+  for (const line of r.out.slice(b + 1).split('\0')) {
+    const [y, Y, size, mtime, ...rest] = line.split('\t'); const name = rest.join('\t');
+    if (!name || name === '.' || name === '..' || /[\x00-\x1f\x7f]/.test(name)) continue;
+    entries.push({ name, type: y === 'd' ? 'dir' : y === 'l' ? 'link' : 'file', dir: Y === 'd', size: +size || 0, mtime: Math.round(+mtime * 1000) || 0 });
+    if (entries.length >= 20000) break;
+  }
+  return { ...r, at: r.out.slice(0, a), home: r.out.slice(a + 1, b), entries };
+}
+
+/** A file's bytes, or a folder's as a .tar.gz, read as they come: the first line says which, and the size. 49: not there, 51: can't be read. */
+function readPath(d, p, user, dataDir) {
+  const [cmd, args] = argv(d, inside(d, `f=${qPath(p)}; [ -e "$f" ] || exit 49; [ -r "$f" ] || exit 51
+if [ -d "$f" ]; then echo dir; cd "$f/.." && exec tar -czf - -- "$(basename "$f")"; fi
+echo "file $(wc -c <"$f" | tr -d ' ')"; exec cat -- "$f"`, user), { dataDir });
+  return spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+}
+
+/** Changes, each a short script. Paths come as $1, $2, ... Exit 41: the folder isn't there, 47: the name is taken. */
+const FILE_OPS = {
+  // Into folder $1. Each one that can't go is named: taken, inside itself, or failed.
+  move: `to=$1; shift; [ -d "$to" ] || exit 41
+for s; do b=\${s%/}; b=\${b##*/}; [ -n "$b" ] || continue
+case "$to/" in "$s/"*) printf 'inside\\t%s\\n' "$b"; continue;; esac
+if [ -e "$to/$b" ] || [ -L "$to/$b" ]; then printf 'taken\\t%s\\n' "$b"; continue; fi
+mv -- "$s" "$to/$b" 2>/dev/null || printf 'failed\\t%s\\n' "$b"; done; true`,
+  rename: `n=$(dirname -- "$1")/$2; { [ -e "$n" ] || [ -L "$n" ]; } && exit 47; mv -- "$1" "$n" || exit 1`,
+  mkdir: `[ -d "$1" ] || exit 41; { [ -e "$1/$2" ] || [ -L "$1/$2" ]; } && exit 47; mkdir -- "$1/$2" || exit 1`,
+  // To the trash where the device has one; otherwise gone. Never / or the home folder.
+  remove: `for s; do case $s in /|"$HOME"|"$HOME/") printf 'refused\\t%s\\n' "$s"; continue;; esac
+if [ -z "\${PADDOCK_NO_TRASH:-}" ] && command -v gio >/dev/null 2>&1 && gio trash -- "$s" 2>/dev/null; then printf 'trash\\t%s\\n' "$s"
+elif rm -rf -- "$s" 2>/dev/null && ! [ -e "$s" ]; then printf 'gone\\t%s\\n' "$s"; else printf 'failed\\t%s\\n' "$s"; fi; done; true`,
+};
+function fileOp(d, op, paths, user, dataDir) {
+  return run(d, inside(d, `set -- ${paths.map(qPath).join(' ')}\n${FILE_OPS[op]}`, user), dataDir, 60000);
+}
+/** A dropped or picked file saved in folder `dir`, under a free name: "a (2).txt" if "a.txt" is taken. Gives the name. */
+function saveIn(d, dir, name, data, user, dataDir) {
+  return run(d, inside(d, `cd ${qPath(dir)} 2>/dev/null || exit 41; n=${q(name)}; b=\${n%.*}; e=; [ "$b" != "$n" ] && [ -n "$b" ] && e=.\${n##*.} || b=$n
+i=2; while [ -e "$n" ] || [ -L "$n" ]; do n="$b ($i)$e"; i=$((i+1)); done
+t=".$n.paddock-$$"; cat >"$t" && [ "$(wc -c <"$t" | tr -d ' ')" -eq ${data.length} ] && mv -- "$t" "$n" || { rm -f -- "$t"; exit 48; }; printf '%s' "$n"`, user), dataDir, 300000, data);
+}
+/** The folder a tab's shell is in now. */
+const cwd = (d, session, dataDir) => run(d, `${TMUX} display-message -p -t =${session}: '#{pane_current_path}' 2>/dev/null`, dataDir);
 
 /** Lines that have scrolled off the session's screen. */
 async function history(d, session, dataDir) {
@@ -255,4 +313,4 @@ function attach(d, session, { cols, rows }, dataDir) {
   });
 }
 
-module.exports = { q, qPath, argv, run, folderExists, create, status, screens, asks, behind, foreground, glance, peek, capture, type, press, installed, scanContainers, containerSetup, killInContainer, conversation, kill, repaint, folders, history, putFile, getFile, attach };
+module.exports = { listDir, readPath, fileOp, saveIn, cwd, q, qPath, argv, run, folderExists, create, status, screens, asks, behind, foreground, glance, peek, capture, type, press, installed, scanContainers, containerSetup, killInContainer, conversation, kill, repaint, folders, history, putFile, getFile, attach };

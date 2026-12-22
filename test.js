@@ -24,7 +24,7 @@ function open(id, headers = { Cookie: H.Cookie, Origin: base }) {
 /** Stop the server and wait until it is gone: until then its port is taken. */
 const stop = () => new Promise((r) => { if (srv.exitCode !== null || srv.signalCode) return r(); srv.once('exit', r); srv.kill(); });
 function boot() {
-  srv = spawn(process.execPath, ['server.js'], { cwd: __dirname, stdio: 'inherit', env: { ...process.env, PADDOCK_DATA: dir, PADDOCK_PORT: PORT, PADDOCK_HTTPS_PORT: SPORT, PADDOCK_HOST: '127.0.0.1', PADDOCK_MCP_KEY: MCP_KEY } });
+  srv = spawn(process.execPath, ['server.js'], { cwd: __dirname, stdio: 'inherit', env: { ...process.env, PADDOCK_DATA: dir, PADDOCK_PORT: PORT, PADDOCK_HTTPS_PORT: SPORT, PADDOCK_HOST: '127.0.0.1', PADDOCK_MCP_KEY: MCP_KEY, PADDOCK_NO_TRASH: '1' } });
   return until(async () => { assert.equal(srv.exitCode, null, 'the server stopped'); try { return (await fetch(base + '/health')).ok; } catch { return false; } }, 'server start');
 }
 const MCP_KEY = crypto.randomBytes(32).toString('hex');
@@ -53,7 +53,7 @@ test('web addresses are found whole, also over several lines', () => {
   assert.deepEqual(find(30, '  see https://example.com/a1', '  then press the button'), ['https://example.com/a1']);
   assert.deepEqual(find(30, '- at https://example.com/abc', '- the next item/thing'), ['https://example.com/abc']);
   assert.deepEqual(find(30, 'https://example.com/abcdefghi', 'https://example.com/second'), ['https://example.com/abcdefghi', 'https://example.com/second']);
-  assert.deepEqual(find(80, 'https://example.com/short', 'path/that/is/not/part'), ['https://example.com/short']);
+  assert.deepEqual(find(80, 'https://example.com/short', 'path/that/is/not/part').filter(Boolean), ['https://example.com/short']); // the path on its own line is a link of its own
   assert.deepEqual(find(80, '(see https://a.test/b_(c)), http://b.test.'), ['https://a.test/b_(c)', 'http://b.test']);
 });
 
@@ -64,6 +64,7 @@ test('file names are found, and ordinary words are not', () => {
   assert.deepEqual(find(90, '- Plan: plans/236-core.md; on test, then run clip.sh and the last line of videos/AGENTS.md.'), ['plans/236-core.md', 'clip.sh', 'videos/AGENTS.md']);
   assert.deepEqual(find(90, 'Update(src/cart.js) at ./a/b.ts:12:3, "~/notes/x.txt" `file:///tmp/a%20b.png`'), ['src/cart.js', './a/b.ts', '~/notes/x.txt', 'file:///tmp/a%20b.png']);
   assert.deepEqual(find(90, 'Use /login and/or 12/20, e.g. v2.1.353, 1/2. Then see https://a.test/b.png or me@a.test'), ['https://a.test/b.png']);
+  assert.deepEqual(find(90, 'Folders: src/lib, ui/, extras/kwin and a/b/c; not read/write, TCP/IP, 12/23 or 1/2.'), ['src/lib', 'ui', 'extras/kwin', 'a/b/c']);
   const long = '/home/me/shop/plans/244-every-page-passes/hero/before-after.png';
   assert.deepEqual(find(34, `  ${long.slice(0, 32)}`, `  ${long.slice(32)}`), [long]); // over two lines
   assert.deepEqual(find(20, '  plans/first-one.md', '  plans/other-one.md'), ['plans/first-one.md', 'plans/other-one.md']);
@@ -170,7 +171,9 @@ test('https has the same checks as http', async () => {
 });
 
 test('https with a certificate of its own, a given one for its names, and pages moved from http', async () => {
-  const caPem = await (await fetch(`${base}/paddock.crt`)).text();
+  assert.equal((await fetch(`${base}/paddock.crt`)).status, 401, 'the certificate is for the signed in only');
+  assert.equal((await fetch(`${base}/sw.js`)).status, 200, 'the sign-in page can check whether it is trusted');
+  const caPem = await (await fetch(`${base}/paddock.crt`, { headers: H })).text();
   const ca = new crypto.X509Certificate(caPem);
   assert.ok(ca.ca, 'an authority');
   assert.doesNotMatch(caPem, /PRIVATE KEY/); // its key stays on the machine
@@ -318,6 +321,8 @@ test('a tab is live on several screens and fits the one used last', async () => 
   a.ws.send('echo both-$((40+2))\r');
   await until(() => a.out.includes('both-42') && b.out.includes('both-42'), 'output on both');
   a.ws.close(); await until(() => size() === '45x30', 'fits the one left'); assert.equal(b.code, 0);
+  let pong = false; b.ws.on('message', (m) => { if (m.toString() === '\0\0' + JSON.stringify({ type: 'pong' })) pong = true; });
+  tell(b, { type: 'ping' }); await until(() => pong, 'answers a page that checks its connection');
   await call('DELETE', `/api/tabs/${t.id}?force=1`); await until(() => b.code === 4004, 'closed everywhere');
 });
 
@@ -426,6 +431,72 @@ test('mcp: agents can message each other, never a shell, and never over the user
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')).mail, []); // closed with its tab
 });
 
+test('mcp: tabs an agent opens are its children: they sit after it, report back by themselves, and close with it', async () => {
+  const ear = path.join(dir, 'ear2'); fs.writeFileSync(ear, '#!/bin/sh\nexec cat\n', { mode: 0o755 });
+  const ears = await call('POST', '/api/agents', { device: 'here', name: 'Ear', command: ear });
+  const mom = await call('POST', '/api/tabs', { place: 'home:here', agent: ears.id }); const other = await call('POST', '/api/tabs', { place: 'home:here', agent: 'shell' });
+  const as = { 'X-Paddock-Tab': `t-${mom.id}` };
+  let r = await use('open_agent', { fork: true }, as); assert.ok(r.bad); assert.match(r.text, /Only Claude/);
+  r = await use('open_agent', { agent: 'Ear', device: 'Here', prompt: 'find the port', name: 'Port finder' }, as);
+  assert.match(r.text, /comes to you by itself/);
+  const kid = /tab ([0-9a-f]{10})/.exec(r.text)[1];
+  const tabs = (await call('GET', '/api/state')).tabs.map((x) => x.id);
+  assert.equal(tabs[tabs.indexOf(mom.id) + 1], kid, 'right after its parent, before the tab that was there');
+  assert.match((await use('list_tabs', {}, as)).text, new RegExp(`${kid} "Port finder".*opened by you \\(your child\\)`));
+  await until(async () => /your child tab "Port finder"[^]*is quiet[^]*find the port/.test((await use('read_tab', { tab: mom.id })).text), 'the report in the parent', 300);
+  await call('DELETE', `/api/tabs/${mom.id}?force=1`);
+  assert.ok(!(await call('GET', '/api/state')).tabs.some((x) => x.id === kid), 'closed with its parent');
+  await call('DELETE', `/api/tabs/${other.id}?force=1`); await call('DELETE', `/api/agents/${ears.id}`);
+});
+
+test('mcp: artifacts are made, versioned and edited as Claude does, shown signed in only, and run sandboxed', async () => {
+  const page = (body) => `<!DOCTYPE html><html><head><title>x</title></head><body>${body}</body></html>`;
+  let r = await use('publish_version', { title: 'Port report', content: '<p>no doctype</p>' }); assert.ok(r.bad); assert.match(r.text, /DOCTYPE/);
+  r = await use('publish_version', { title: 'Port report', content: page('<h1>Ports</h1><p>8080</p><p>8080</p>') });
+  const slug = /slug ([0-9a-f]{12})/.exec(r.text)[1]; assert.match(r.text, /live version v1[^]*#artifact=/);
+  const view = await fetch(`${base}/artifacts/${slug}/v1`, { headers: H }); const html = await view.text();
+  assert.match(view.headers.get('content-security-policy'), /^sandbox allow-scripts/); assert.match(html, /<title>Port report<\/title>/);
+  assert.equal((await fetch(`${base}/artifacts/${slug}/v1`)).status, 401, 'signed in only');
+  r = await use('publish_version', { slug, content: page('new') }); assert.ok(r.bad); assert.match(r.text, /base_version/);
+  r = await use('publish_version', { slug, base_version: 'v0', content: page('new') }); assert.ok(r.bad); assert.match(r.text, /live version of "Port report" is v1/);
+  r = await use('edit_version', { slug, base_version: 'v1', edits: [{ old_text: '8080', new_text: '9090' }] }); assert.ok(r.bad); assert.match(r.text, /more than once/);
+  r = await use('edit_version', { slug, base_version: 'v1', edits: [{ old_text: '<h1>Ports</h1>', new_text: '<h1>Open ports</h1>' }, { old_text: 'nowhere', new_text: '' }] }); assert.ok(r.bad); assert.match(r.text, /Nothing was published/);
+  r = await use('edit_version', { slug, base_version: 'v1', edits: [{ old_text: '<h1>Ports</h1>', new_text: '<h1>Open ports</h1>' }], label: 'clearer heading' }); assert.match(r.text, /live version v2/);
+  r = await use('read_artifact', { slug }); assert.match(r.text, /"version":"v2"[^]*Open ports/);
+  assert.match((await use('read_artifact', { slug, version: 'v1' })).text, /<h1>Ports<\/h1>/);
+  assert.match((await use('list_artifacts')).text, new RegExp(`${slug} "Port report": v2`));
+  const listed = (await call('GET', '/api/state')).artifacts.find((x) => x.slug === slug); assert.equal(listed.versions, 2);
+  await call('DELETE', `/api/artifacts/${slug}`);
+  assert.equal((await fetch(`${base}/artifacts/${slug}/v2`, { headers: H })).status, 404);
+  assert.match((await use('get_artifact', { slug })).text, /no artifact/i);
+});
+
+test('files: list, upload, make, rename, move, download and delete, with any name', async () => {
+  const at = path.join(dir, 'files'); fs.mkdirSync(at); const odd = "it's $(no) `x`";
+  const post = (op, body) => fetch(`${base}/api/files/here/${op}`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, ...(await r.json()) }));
+  const list = async (p = at) => (await call('GET', `/api/files/here/list?path=${encodeURIComponent(p)}`)).entries.map((e) => `${e.name}${e.dir ? '/' : ''}`).sort();
+  let r = await post('mkdir', { dir: at, name: odd }); assert.equal(r.status, 200);
+  assert.equal((await post('mkdir', { dir: at, name: odd })).status, 409);
+  assert.equal((await post('mkdir', { dir: at, name: 'a/b' })).status, 400);
+  const up = (name, data, to = at) => fetch(`${base}/api/files/here/upload?dir=${encodeURIComponent(to)}&name=${encodeURIComponent(name)}`, { method: 'POST', headers: H, body: data }).then((x) => x.json());
+  assert.equal((await up('notes.txt', 'hello')).name, 'notes.txt'); assert.equal((await up('notes.txt', 'again')).name, 'notes (2).txt');
+  assert.deepEqual(await list(), [`${odd}/`, 'notes (2).txt', 'notes.txt']);
+  r = await post('rename', { path: path.join(at, 'notes (2).txt'), name: "it's.txt" }); assert.equal(r.status, 200);
+  r = await post('move', { to: path.join(at, odd), paths: [path.join(at, "it's.txt"), path.join(at, odd)] });
+  assert.deepEqual(r.results, [{ how: 'inside', name: odd }], 'a folder never goes into itself');
+  assert.deepEqual(await list(path.join(at, odd)), ["it's.txt"]);
+  r = await post('move', { to: at, paths: [path.join(at, 'notes.txt')] }); assert.deepEqual(r.results, [{ how: 'taken', name: 'notes.txt' }]);
+  const raw = await fetch(`${base}/api/files/here/raw?path=${encodeURIComponent(path.join(at, odd, "it's.txt"))}`, { headers: H });
+  assert.equal(await raw.text(), 'again'); assert.match(raw.headers.get('content-security-policy'), /sandbox/);
+  const tgz = await fetch(`${base}/api/files/here/raw?download=1&path=${encodeURIComponent(path.join(at, odd))}`, { headers: H });
+  assert.match(tgz.headers.get('content-disposition'), /^attachment; filename\*=UTF-8''it/); assert.equal(Buffer.from(await tgz.arrayBuffer())[0], 0x1f, 'a .tar.gz');
+  assert.equal((await fetch(`${base}/api/files/here/raw?path=${encodeURIComponent(path.join(at, 'nope'))}`, { headers: H })).status, 404);
+  assert.equal((await fetch(`${base}/api/files/here/list?path=~`)).status, 401, 'signed in only');
+  assert.equal((await fetch(`${base}/api/files/here/mkdir`, { method: 'POST', headers: { Cookie: H.Cookie, Origin: 'http://evil.test' }, body: '{}' })).status, 403);
+  r = await post('remove', { paths: [path.join(at, odd)] });
+  assert.deepEqual(r.results.map((x) => x.how), ['gone']); assert.deepEqual(await list(), ['notes.txt']);
+});
+
 test('a file named in the terminal can be looked at, and never runs as a page', async () => {
   const repo = path.join(dir, 'repo'); fs.mkdirSync(path.join(repo, 'deep/in'), { recursive: true }); execFileSync('git', ['init', '-q', repo]);
   const data = crypto.randomBytes(200000); const odd = "it's $(x) é.png";
@@ -441,7 +512,9 @@ test('a file named in the terminal can be looked at, and never runs as a page', 
   assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /^text\/plain/); assert.match(r.headers.get('content-security-policy'), /default-src 'none'; sandbox/); assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
   assert.match((await get([path.join(repo, 'a.js')])).headers.get('content-type'), /^text\/plain/);
   assert.match((await get(['a.svg'])).headers.get('content-security-policy'), /sandbox/);
-  for (const [names, want] of [[['nope.png'], 404], [['deep'], 400], [['big.txt'], 413], [['a\nb'], 400], [[], 400], [["'; touch /tmp/paddock-no; '"], 404], [['/dev/zero'], 404]]) assert.equal((await get(names)).status, want, String(names));
+  r = await get(['deep/in/']); assert.equal(r.status, 200); assert.equal(r.headers.get('x-folder'), '1'); // a folder: opened in Files
+  assert.deepEqual(await r.json(), { folder: path.join(fs.realpathSync(repo), 'deep/in') });
+  for (const [names, want] of [[['nope.png'], 404], [['big.txt'], 413], [['a\nb'], 400], [[], 400], [["'; touch /tmp/paddock-no; '"], 404], [['/dev/zero'], 404]]) assert.equal((await get(names)).status, want, String(names));
   assert.ok(!fs.existsSync('/tmp/paddock-no'));
   assert.equal((await get(['a.js'], {})).status, 401);
   await call('DELETE', `/api/tabs/${t.id}?force=1`); await call('DELETE', `/api/projects/${p.id}`);

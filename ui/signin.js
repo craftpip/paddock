@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const START = 'Your terminals keep running while you are away.';
 let ways = {}; let request = ''; let busy = false; let ends = 0; let sentAt = 0; let bot = ''; let framed = false;
-$('host').textContent = location.hostname;
+$('host').textContent = location.hostname; document.body.hidden = true; // until it is sure that a login is needed
 
 async function post(call, body = {}) {
   let r;
@@ -47,7 +47,10 @@ function tick() {
 }
 setInterval(tick, 500);
 
-const send = (button) => attempt(async () => {
+const send = (button) => attempt/** Browsers refuse a service worker on an address whose certificate they don't trust. */
+const untrusted = () => (navigator.serviceWorker ? navigator.serviceWorker.register('/sw.js').then(() => false, (e) => /SSL|certificate/i.test(e.message)) : Promise.resolve(false));
+
+(async () => {
   const was = button.textContent; button.disabled = true; button.textContent = 'Sending…';
   try {
     const r = await post('send');
@@ -84,24 +87,15 @@ function useFrame({ frame }) {
   document.body.append(s);
 }
 
-/** On Paddock's own certificate: how to make this device trust it. */
-function showCert(on) {
-  $('cert').hidden = !on;
-  if (!on) return;
-  const ua = navigator.userAgent; const b = (t) => `<b>${t}</b>`;
-  $('certHow').innerHTML = /Android/.test(ua) ? `Then search Settings for ${b('CA certificate')}, choose ${b('Install a certificate')}, then ${b('CA certificate')}, and pick paddock.crt. Close Paddock and open it again.`
-    : /iPhone|iPad/.test(ua) ? `Then open Settings, ${b('Profile Downloaded')}, and install it. After that, turn on Paddock in Settings → General → About → ${b('Certificate Trust Settings')}.`
-    : /Macintosh/.test(ua) ? `Then open it, add it to your keychain, double-click ${b('Paddock')} in Keychain Access and set ${b('When using this certificate')} to Always Trust.`
-    : /Windows/.test(ua) ? `Then open it, choose ${b('Install Certificate')}, Current User, and put it in ${b('Trusted Root Certification Authorities')}.`
-    : `Then in Chrome open Settings → Privacy and security → Security → ${b('Manage certificates')}, and import it under your own authorities, trusted for websites. Restart the browser.`;
-}
-
 (async () => {
+  // Opened by a link elsewhere, the browser holds its sign-in back once, so ask again from here before showing a login.
   try {
-    ways = await (await fetch('/api/signin')).json(); step('start'); useFrame(ways); showCert(ways.ownCert);
+    if (Date.now() - sessionStorage.getItem('checked') > 10000 && (await fetch('/api/state', { signal: AbortSignal.timeout(6000) })).ok) { sessionStorage.setItem('checked', Date.now()); return location.reload(); }
+  } catch { /* then sign in */ }
+  document.body.hidden = false;
+  try {
+    ways = await (await fetch('/api/signin')).json(); step('start'); useFrame(ways);
+    if (ways.ownCert && await untrusted()) $('certNote').hidden = false;
     if (!ways.password && !ways.knock) { $('lead').textContent = ''; $('error').textContent = 'No sign-in is set up yet. Run ./install.sh password on the machine Paddock runs on.'; }
   } catch { $('error').textContent = "Paddock can't be reached."; }
 })();
-// Signed in from another tab or app meanwhile: open by itself.
-const check = async () => { try { if (!busy && !document.hidden && (await fetch('/api/state')).ok) location.reload(); } catch { /* offline */ } };
-setInterval(check, 5000); document.addEventListener('visibilitychange', check);
