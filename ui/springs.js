@@ -76,8 +76,9 @@ function reflow(box, change) {
 let lifted = null; // the item in the user's hand
 let dropped = 0;
 /** Let the user pick up and reorder a box's items: drag with a mouse, or where `fingers` is set hold then drag with a finger. `save(id, beforeId)` gets the result.
- *  `out` is another place to let an item go: over(id, x, y) says if the pointer is there, drop(id, x, y) if it took the item. */
-function sortable(box, save, out, fingers = false) {
+ *  `out` is another place to let an item go: over(id, x, y) says if the pointer is there, drop(id, x, y) if it took the item.
+ *  `rules`, if given: can(item, other) says if the item may take the other's place; last(other) is where an item going past it lands (the end of its group). */
+function sortable(box, save, out, fingers = false, rules = null) {
   let d = null;
   const keep = (e) => { if (d?.on && e.cancelable) e.preventDefault(); };
   const inside = () => { const r = box.getBoundingClientRect(); return { x: d.px - r.left - box.clientLeft + box.scrollLeft, y: d.py - r.top - box.clientTop + box.scrollTop }; };
@@ -107,11 +108,12 @@ function sortable(box, save, out, fingers = false) {
     const y = Math.max(first.offsetTop + 1, Math.min(cy, end.offsetTop + end.offsetHeight - 1));
     const over = all.findIndex((i) => i !== it && x >= i.offsetLeft && x <= i.offsetLeft + i.offsetWidth && y >= i.offsetTop && y <= i.offsetTop + i.offsetHeight);
     if (over < 0) return;
-    const o = all[over]; const row = Math.abs(o.offsetTop - it.offsetTop) < 4;
+    const o = all[over]; if (rules && !rules.can(it, o)) return;
+    const row = Math.abs(o.offsetTop - it.offsetTop) < 4;
     const past = row ? cx - (o.offsetLeft + o.offsetWidth / 2) : cy - (o.offsetTop + o.offsetHeight / 2);
     if (over > me ? past < 0 : past > 0) return;
     d.swapped = performance.now();
-    reflow(box, () => (over > me ? o.after(it) : o.before(it)));
+    reflow(box, () => (over > me ? (rules?.last(o) || o).after(it) : o.before(it)));
   }
   function end(e) {
     if (!d || e.pointerId !== d.id) return;

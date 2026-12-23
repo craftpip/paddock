@@ -155,6 +155,7 @@ const files = (() => {
   async function activate(e) {
     if (e.dir) return go(join(at, e.name));
     const p = join(at, e.name);
+    if (mediaType(e.name)) return viewFile(p, { size: e.size, type: mediaType(e.name) }, dev, raw(p)); // plays as it comes, any size
     if (e.size > VIEW_MAX) { if (await ask(`${e.name} is ${size(e.size)}`, 'That is too large to show here. Download it instead?', 'Download', 'Cancel')) download([p]); return; }
     note(`Opening ${e.name}…`);
     try {

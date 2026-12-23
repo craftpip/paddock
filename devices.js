@@ -83,23 +83,33 @@ async function status(d, session, dataDir) {
 
 /** A checksum of the text on screen, for each session that printed something in the last seconds: a Map, or null when the device can't say.
  *  The text, because some programs (Antigravity) keep redrawing the same screen while they wait. */
-async function screens(d, dataDir, within = 4) {
+async function screens(d, dataDir, within = 4, also = []) { // also: sessions to read even if still (one that asks: it may have been answered as it was read)
+  const keep = also.filter((s) => /^t-[0-9a-f]+$/.test(s)).join(' ');
   const r = await run(d, `now=$(date +%s); ${TMUX} list-windows -a -F '#{session_name} #{window_activity}' 2>/dev/null | while read -r s at; do
-[ $((now - at)) -gt ${+within} ] && continue; c=$(${TMUX} capture-pane -p -t "=$s:" 2>/dev/null </dev/null)
+case " ${keep} " in *" $s "*) ;; *) [ $((now - at)) -gt ${+within} ] && continue;; esac; c=$(${TMUX} capture-pane -p -t "=$s:" 2>/dev/null </dev/null)
 echo "$s $(printf '%s\n' "$c" | cksum | tr ' ' :) $(printf '%s\n' "$c" | grep -v '^[[:space:]]*$' | tail -n 8 | base64 | tr -d '\n')"; done; true`, dataDir);
   if (r.code !== 0) return null;
-  return new Map(r.out.trim().split(/\r?\n/).filter(Boolean).map((x) => { const [s, sum, end = ''] = x.split(' '); const tail = Buffer.from(end, 'base64').toString(); return [s, { sum, asks: asks(tail), behind: behind(tail) }]; }));
+  return new Map(r.out.trim().split(/\r?\n/).filter(Boolean).map((x) => { const [s, sum, end = ''] = x.split(' '); const tail = Buffer.from(end, 'base64').toString(); return [s, { sum, asks: asks(tail), behind: behind(tail), spins: spins(tail) }]; }));
 }
 /** Is the program asking the user something? The last lines of a question say which key answers it (Claude, Codex, opencode, Antigravity), or it ends in (y/n) or a password. */
 function asks(screen) {
   const end = screen.split('\n').map((l) => l.replace(/[\u2500-\u259f|]/g, ' ').trim()).filter(Boolean).slice(-3);
+  // An empty input line means the agent is at work, and "esc to cancel" then stops it (Antigravity), unless a menu's hints are there too.
+  const working = end.some((l) => /^[❯›>]$/.test(l)) && !end.some((l) => /navigate|↑\s*\/?\s*↓|needs you/i.test(l));
   return /\((y|yes)\/(n|no)\)[\s:?]*$|\[y\/n\][\s:?]*$|\bpass(word|phrase)\b[^:]*:$/i.test(end.at(-1) || '')
-    || end.some((l) => !/^[❯›>]/.test(l) && /\b(enter|esc) (to )?(confirm|select|submit|continue|cancel|dismiss|reject)\b|\(esc\)$/i.test(l)); // a line with a mark in front is what the user is typing
+    || (!working && end.some((l) => !/^[❯›>]/.test(l) && /\b(enter|esc) (to )?(confirm|select|submit|continue|cancel|dismiss|reject)\b|\(esc\)$/i.test(l))); // a line with a mark in front is what the user is typing
+}
+
+/** The agent says it is at work: a spinner in front of a line near the bottom (⠋ ⣻ ⡿ ...: Antigravity, Gemini), or "esc to interrupt",
+ *  which Claude and Codex show only then. It counts at once, and even while the screen changes too slowly to see at every look. */
+function spins(screen) {
+  return screen.split('\n').map((l) => l.trim()).filter(Boolean).slice(-6).some((l) => /^[\u2801-\u28ff]\s+\S/.test(l) || (!/^[❯›>]/.test(l) && /\besc to interrupt\b/i.test(l)));
 }
 
 /** Is the agent waiting on work of its own in the background? Claude's bottom line counts it ("· 2 shells", "· 1 background task"); the screen stays still meanwhile. */
 function behind(screen) {
   const end = screen.split('\n').map((l) => l.trim()).filter(Boolean).slice(-3);
+  if (screen.split('\n').map((l) => l.trim()).filter(Boolean).slice(-6).some((l) => /^[●○•]\s*\[\d\d:\d\d(:\d\d)?\].*\brunning$/.test(l))) return true; // Antigravity: "● [05:46:19] uv pip install ... running"
   return end.some((l) => /·/.test(l) && /(^|·)\s*\d+ (shells?|bash(es)?|background (tasks?|agents?|jobs?)|local agents?|agents?)\b/i.test(l) && !/^[❯›>]/.test(l)); // not in what the user is typing
 }
 
@@ -198,8 +208,25 @@ printf '%s\\n' "\${as%% *}" "$home" "$dir"`, dataDir, 20000);
 const killInContainer = (d, { container, user }, session, dataDir) => run(d, `docker exec -u ${q(user || '0')} ${q(container)} sh -c ${q(
   `for s in TERM KILL; do for p in /proc/[0-9]*; do tr "\\0" "\\n" <"$p/environ" 2>/dev/null | grep -qx "PADDOCK=${session}" && kill -$s "\${p#/proc/}"; done; [ $s = KILL ] || sleep 2; done; true`)} >/dev/null 2>&1; true`, dataDir);
 
-/** Which conversation the Claude in a session has open: its id, 'new' when nothing was said yet, or '' when that isn't known. */
-async function conversation(d, session, dataDir) {
+/** Which conversation the agent in a session has open: its id, 'new' when nothing was said yet (Claude), or '' when that isn't known.
+ *  Claude names it in ~/.claude/sessions; Antigravity holds a lock named after it; Codex runs it in a shared server, so its thread is
+ *  the one last used of those begun in this folder since the tab opened (`since`, in ms) and before the next Codex tab there did (`until`). */
+async function conversation(d, session, dataDir, agent = 'claude', { dir = '', since = 0, until = 0 } = {}) {
+  const ID = /^([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|new)$/;
+  if (agent === 'agy') {
+    const r = await run(d, `p=$(${TMUX} display-message -p -t =${session}: '#{pane_pid}' 2>/dev/null); [ -n "$p" ] || exit 0
+for c in $p $(pgrep -P "$p"); do for f in /proc/$c/fd/*; do l=$(readlink "$f" 2>/dev/null); case "$l" in */antigravity-cli/presence/*.lock) id=\${l##*/}; id=\${id%.lock}
+[ -f "$HOME/.gemini/antigravity-cli/conversations/$id.db" ] && { echo "$id"; exit; };; esac; done; done; true`, dataDir, 8000);
+    return ID.exec(r.out.trim())?.[1]?.replace(/^new$/, '') || '';
+  }
+  if (agent === 'codex') {
+    const py = `import sqlite3,os,sys
+d=os.path.realpath(os.path.expanduser(sys.argv[1])); c=sqlite3.connect('file:'+os.path.expanduser('~/.codex/state_5.sqlite')+'?mode=ro',uri=True)
+r=c.execute("select id from threads where cwd=? and created_at>=? and created_at<? and archived=0 and id not in (select child_thread_id from thread_spawn_edges) order by updated_at desc limit 1",(d,int(sys.argv[2]),int(sys.argv[3]))).fetchone()
+print(r[0] if r else '')`;
+    const r = await run(d, `cd ${qPath(dir || '~')} 2>/dev/null && python3 -c ${q(py)} "$PWD" ${Math.floor(since / 1000) - 5} ${until ? Math.floor(until / 1000) : 9e12} 2>/dev/null; true`, dataDir, 8000);
+    return ID.exec(r.out.trim())?.[1]?.replace(/^new$/, '') || '';
+  }
   const r = await run(d, `p=$(${TMUX} display-message -p -t =${session}: '#{pane_pid}' 2>/dev/null); [ -n "$p" ] || exit 0
 for c in $(pgrep -P "$p"); do f=$HOME/.claude/sessions/$c.json; [ -f "$f" ] || continue
 id=$(sed -n 's/.*"sessionId" *: *"\\([0-9a-f-]*\\)".*/\\1/p' "$f" | head -n 1); [ -n "$id" ] || continue
@@ -263,11 +290,14 @@ printf '%s\\t%s\\t%s\\t%s\\t%s\\0' "$y" "$Y" "\${z:-0}" "$t" "$f"; done; fi; tru
   return { ...r, at: r.out.slice(0, a), home: r.out.slice(a + 1, b), entries };
 }
 
-/** A file's bytes, or a folder's as a .tar.gz, read as they come: the first line says which, and the size. 49: not there, 51: can't be read. */
-function readPath(d, p, user, dataDir) {
+/** A file's bytes, or a folder's as a .tar.gz, read as they come: the first line says which, and the size. 49: not there, 51: can't be read.
+ *  `from` and `upto` (bytes, upto included) read only part of a file: a video player asks for the part it plays. */
+function readPath(d, p, user, dataDir, { from = 0, upto } = {}) {
+  const part = Number.isSafeInteger(from) && from > 0 ? `tail -c +${from + 1} -- "$f"` : 'cat -- "$f"';
+  const cut = Number.isSafeInteger(upto) && upto >= from ? ` | head -c ${upto - from + 1}` : '';
   const [cmd, args] = argv(d, inside(d, `f=${qPath(p)}; [ -e "$f" ] || exit 49; [ -r "$f" ] || exit 51
 if [ -d "$f" ]; then echo dir; cd "$f/.." && exec tar -czf - -- "$(basename "$f")"; fi
-echo "file $(wc -c <"$f" | tr -d ' ')"; exec cat -- "$f"`, user), { dataDir });
+echo "file $(wc -c <"$f" | tr -d ' ')"; ${cut ? `${part}${cut}` : `exec ${part}`}`, user), { dataDir });
   return spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
 }
 
@@ -313,4 +343,4 @@ function attach(d, session, { cols, rows }, dataDir) {
   });
 }
 
-module.exports = { listDir, readPath, fileOp, saveIn, cwd, q, qPath, argv, run, folderExists, create, status, screens, asks, behind, foreground, glance, peek, capture, type, press, installed, scanContainers, containerSetup, killInContainer, conversation, kill, repaint, folders, history, putFile, getFile, attach };
+module.exports = { spins, listDir, readPath, fileOp, saveIn, cwd, q, qPath, argv, run, folderExists, create, status, screens, asks, behind, foreground, glance, peek, capture, type, press, installed, scanContainers, containerSetup, killInContainer, conversation, kill, repaint, folders, history, putFile, getFile, attach };

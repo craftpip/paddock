@@ -233,6 +233,18 @@ test('a tab runs its command in its folder and outlives the browser and the serv
   assert.throws(() => execFileSync('tmux', ['-L', 'paddock', 'has-session', '-t', `=t-${t.id}`], { stdio: 'ignore' }));
 });
 
+test('a tab opened with full permissions starts its agent with the flag that asks nothing', async () => {
+  const agent = async (command) => (await call('POST', '/api/agents', { name: `Full ${command}`, device: 'here', command })).id;
+  const open = async (command, full) => call('POST', '/api/tabs', { place: 'home:here', agent: await agent(command), full });
+  const tabs = [];
+  for (const [command, want, full] of [['/nowhere/claude --model x', '/nowhere/claude --dangerously-skip-permissions --model x', true], ['/nowhere/gemini', '/nowhere/gemini --yolo', true], ['/nowhere/codex', '/nowhere/codex --approve-for-me', true],
+    ['/nowhere/codex', '/nowhere/codex', false], ['sleep 30', 'sleep 30', true]]) {
+    const t = await open(command, full); tabs.push(t.id);
+    assert.equal(t.command, want, command); assert.equal(!!t.full, want !== command, command);
+  }
+  for (const id of tabs) if (id) await call('DELETE', `/api/tabs/${id}`);
+});
+
 test('a terminal whose text keeps changing counts as working, one that redraws the same does not', async () => {
   const add = async (name, command) => (await call('POST', '/api/tabs', { place: 'home:here', agent: (await call('POST', '/api/agents', { name, device: 'here', command })).id })).id;
   const loud = await add('Loud', 'while :; do date +%N; sleep 0.3; done'); const still = await add('Still', 'while :; do printf "\\rsame"; sleep 0.3; done');
@@ -244,6 +256,9 @@ test('a terminal whose text keeps changing counts as working, one that redraws t
   const c = open(loud); await until(() => c.ready, 'ready'); await sleep(3000); c.ws.send('\x03'); // stopped
   at = Date.now(); await until(async () => !(await now()).includes(loud), 'loud tab stopped');
   assert.ok(Date.now() - at < 4000, `stopped after ${Date.now() - at} ms`);
+  await sleep(1500); c.ws.send('while :; do date +%N; sleep 0.3; done\r'); // started by hand: after Enter it is the program's output, not typing
+  at = Date.now(); await until(async () => (await now()).includes(loud), 'loud tab working again');
+  assert.ok(Date.now() - at < 3500, `working again after ${Date.now() - at} ms`);
   for (const id of [loud, still]) await call('DELETE', `/api/tabs/${id}?force=1`);
 });
 
@@ -256,9 +271,18 @@ test('a program that asks the user something is found', async () => {
     '  ┃  3. Type your own answer\n  ┃\n  ┃  ↑↓ select  enter submit  esc dismiss\n  ┃', // opencode
     '  ┃   Allow once   Allow always   Reject     ctrl+f fullscreen  ⇆ select  enter confirm\n  ┃',
     '> Yes, I trust this folder\n  No, exit\n  ↑/↓ Navigate · enter Confirm\n                auto · high', // Antigravity
+    '  4. No, cancel\n  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command\nesc to cancel              ⚑ 1 needs you · alt+[ agents', // Antigravity, a command to allow
     'Continue? [Y/n] ', '[sudo] password for me: ']) assert.ok(asks(box(q)), q);
   for (const q of ['✻ Thinking… (35s)\n────\n❯ \n────\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt', 'Press enter to confirm, it said.\nDone.\n────\n❯ \n────\n  ? for shortcuts',
-    '────\n❯ press enter to confirm\n────\n  ? for shortcuts', 'Continue? [Y/n] y\nme@here:~$ ']) assert.ok(!asks(box(q)), q);
+    '────\n❯ press enter to confirm\n────\n  ? for shortcuts', 'Continue? [Y/n] y\nme@here:~$ ',
+    '⣻ Catalog metadata lacks comprehensive... 2s\n└ Tip: View and review artifacts with /artifact.\n────\n>\n────\nesc to cancel                 auto · Gemini Neon · high']) assert.ok(!asks(box(q)), q); // Antigravity at work
+  const { spins } = require('./devices'); // a spinner that turns slowly: Antigravity
+  assert.ok(spins(box('○ Running (uv pip install ...)\n⡿ Running command...\n────\n>\n────\nesc to cancel   auto · Gemini Neon · high')));
+  assert.ok(!spins(box('● Explored 2 files\n────\n>\n────\n? for shortcuts')));
+  assert.ok(spins(box('✻ Thinking… (3s)\n────\n❯ \n────\n  ⏵⏵ auto mode on · esc to interrupt'))); // Claude at work
+  assert.ok(spins(box('• Working (2s • esc to interrupt)\n\n› Ask Codex'))); // Codex
+  assert.ok(!spins(box('────\n❯ why does esc to interrupt not work\n────\n  ? for shortcuts'))); // what the user is typing
+  assert.ok(require('./devices').behind(box('────\n>\n────\n  ● [05:46:19] uv pip install --python /home... running\n────\n? for shortcuts   auto · Gemini Neon · high')));
   const { behind } = require('./devices'); // work in the background: Claude's screen is still meanwhile
   for (const q of ['done 9:53 PM · 2 shells still running\n────\n❯ \n────\n  ⏵⏵ auto mode on · 2 shells · ctrl+t to hide tasks', '❯ \n────\n  ⏵⏵ auto mode on · 1 background task · ↓ to manage']) assert.ok(behind(box(q)), q);
   for (const q of ['❯ tell me about 2 shells · please\n────\n  ⏵⏵ auto mode on', 'I started 3 agents · all done\n❯ \n────\n  ⏵⏵ auto mode on', 'me@here:~$ ']) assert.ok(!behind(box(q)), q);
@@ -443,7 +467,15 @@ test('mcp: tabs an agent opens are its children: they sit after it, report back 
   const tabs = (await call('GET', '/api/state')).tabs.map((x) => x.id);
   assert.equal(tabs[tabs.indexOf(mom.id) + 1], kid, 'right after its parent, before the tab that was there');
   assert.match((await use('list_tabs', {}, as)).text, new RegExp(`${kid} "Port finder".*opened by you \\(your child\\)`));
-  await until(async () => /your child tab "Port finder"[^]*is quiet[^]*find the port/.test((await use('read_tab', { tab: mom.id })).text), 'the report in the parent', 300);
+  const ids = async () => (await call('GET', '/api/state')).tabs.map((x) => x.id);
+  const beside = async (why) => { const all = await ids(); assert.equal(all[all.indexOf(mom.id) + 1], kid, why); };
+  await call('POST', `/api/tabs/${kid}/move`, { before: '' }); await beside('a child moved away comes back beside its parent');
+  await call('POST', `/api/tabs/${other.id}/move`, { before: kid }); await beside('another tab dropped in the group goes after it');
+  await call('POST', `/api/tabs/${mom.id}/move`, { before: '' }); await beside('a parent moved takes its child along');
+  await until(async () => /child "Port finder"[^]*is (quiet|done)[^]*find the port/.test((await use('read_tab', { tab: mom.id })).text), 'the report in the parent', 300);
+  const reports = async () => ((await use('read_tab', { tab: mom.id })).text.match(/child "Port finder"/g) || []).length; // cat shows each one twice
+  const first = await reports(); await sleep(7000); // a finished child reports once, as a subagent does, not each time its screen moves
+  assert.equal(await reports(), first, 'one report for one piece of work');
   await call('DELETE', `/api/tabs/${mom.id}?force=1`);
   assert.ok(!(await call('GET', '/api/state')).tabs.some((x) => x.id === kid), 'closed with its parent');
   await call('DELETE', `/api/tabs/${other.id}?force=1`); await call('DELETE', `/api/agents/${ears.id}`);
@@ -466,6 +498,29 @@ test('mcp: artifacts are made, versioned and edited as Claude does, shown signed
   assert.match((await use('read_artifact', { slug, version: 'v1' })).text, /<h1>Ports<\/h1>/);
   assert.match((await use('list_artifacts')).text, new RegExp(`${slug} "Port report": v2`));
   const listed = (await call('GET', '/api/state')).artifacts.find((x) => x.slug === slug); assert.equal(listed.versions, 2);
+  // from files on the agent's device, with pictures the page loads by relative path, as Claude's publish_files
+  const at = path.join(dir, 'artpics'); fs.mkdirSync(path.join(at, 'img'), { recursive: true });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  fs.writeFileSync(path.join(at, 'index.html'), page('<img src="img/a.png">')); fs.writeFileSync(path.join(at, 'img/a.png'), png); fs.writeFileSync(path.join(at, 'b.png'), png);
+  const me = await call('POST', '/api/tabs', { place: 'home:here', agent: 'shell' }); const mine = { 'X-Paddock-Tab': `t-${me.id}` };
+  r = await use('publish_files', { title: 'Pictures', files: [{ as: 'img/a.png', path: path.join(at, 'img/a.png') }] }, mine); assert.ok(r.bad); assert.match(r.text, /index\.html/);
+  r = await use('publish_files', { title: 'Pictures', files: [{ as: '../x.png', path: path.join(at, 'b.png') }, { as: 'index.html', path: path.join(at, 'index.html') }] }, mine); assert.ok(r.bad);
+  r = await use('publish_files', { title: 'Pictures', files: [{ as: 'index.html', path: path.join(at, 'index.html') }, { as: 'img/a.png', path: path.join(at, 'img/a.png') }] }, mine);
+  assert.match(r.text, /live version v1, with 1 file/); const pics = /slug ([0-9a-f]{12})/.exec(r.text)[1];
+  const { key } = await call('GET', `/api/artifacts/${pics}`); assert.match(key, /^[0-9a-f]{32}$/);
+  assert.match(await (await fetch(`${base}/artifacts/${pics}/v1/${key}/`, { headers: H })).text(), /img\/a\.png/, 'the page, signed in, under its key');
+  assert.equal((await fetch(`${base}/artifacts/${pics}/v1/${key}/`)).status, 401, 'the page itself: signed in only');
+  const img = await fetch(`${base}/artifacts/${pics}/v1/${key}/img/a.png`); // as from its sandbox: no cookie
+  assert.equal(img.status, 200); assert.equal(img.headers.get('content-type'), 'image/png'); assert.ok(png.equals(Buffer.from(await img.arrayBuffer())));
+  assert.equal((await fetch(`${base}/artifacts/${pics}/v1/${'0'.repeat(32)}/img/a.png`)).status, 404, 'not without its key');
+  assert.equal((await fetch(`${base}/artifacts/${pics}/v1/${key}/img/b.png`)).status, 404);
+  r = await use('publish_files', { slug: pics, base_version: 'v1', files: [{ as: 'b.png', path: path.join(at, 'b.png') }] }, mine); assert.match(r.text, /v2, with 2 files/, 'patch keeps the page and the others');
+  assert.match((await use('list_files', { slug: pics })).text, /index\.html[^]*b\.png[^]*img\/a\.png/);
+  r = await use('edit_version', { slug: pics, base_version: 'v2', edits: [{ old_text: 'img/a.png', new_text: 'b.png' }] }); assert.match(r.text, /v3/);
+  assert.equal((await fetch(`${base}/artifacts/${pics}/v3/${key}/img/a.png`)).status, 200, 'an edit keeps its files');
+  r = await use('publish_files', { slug: pics, base_version: 'v3', files: [], remove: ['img/a.png'] }, mine); assert.match(r.text, /v4, with 1 file/);
+  assert.equal((await fetch(`${base}/artifacts/${pics}/v4/${key}/img/a.png`)).status, 404); assert.equal((await fetch(`${base}/artifacts/${pics}/v1/${key}/img/a.png`)).status, 200, 'old versions keep theirs');
+  await call('DELETE', `/api/artifacts/${pics}`); await call('DELETE', `/api/tabs/${me.id}?force=1`);
   await call('DELETE', `/api/artifacts/${slug}`);
   assert.equal((await fetch(`${base}/artifacts/${slug}/v2`, { headers: H })).status, 404);
   assert.match((await use('get_artifact', { slug })).text, /no artifact/i);
@@ -529,7 +584,7 @@ test('continue resumes the agent, and is only offered when it can', async () => 
   const list = Object.values(await call('GET', '/api/agents/here')).filter((x) => x?.id);
   assert.equal(list.find((x) => x.id === a.id).resumes, true);
   assert.ok(list.filter((x) => no.includes(x.id)).every((x) => x.resumes === false));
-  for (const [resume, want] of [[false, 'args:[--search]'], [true, 'args:[resume --last --search]']]) {
+  for (const [resume, want] of [[false, 'args:[--search --no-alt-screen]'], [true, 'args:[resume --last --search --no-alt-screen]']]) {
     const t = await call('POST', '/api/tabs', { place: 'home:here', agent: a.id, continue: resume });
     const c = open(t.id);
     await until(() => c.out.includes(want), want);
@@ -604,7 +659,7 @@ test('an agent in a container runs as its own user and stops with its tab', { sk
     const t = await call('POST', '/api/tabs', { place: `home:${box.id}`, agent: 'codex', continue: true });
     assert.equal((await call('DELETE', `/api/devices/${box.id}`)).status, 409);
     const c = open(t.id);
-    await until(() => c.out.includes('who:1000 /root /root [resume --last]'), 'agent in container');
+    await until(() => c.out.includes('who:1000 /root /root [resume --last --no-alt-screen]'), 'agent in container');
     assert.match((await call('DELETE', `/api/tabs/${t.id}`)).error, /^codex is still running/);
     await call('DELETE', `/api/tabs/${t.id}?force=1`);
     await until(() => !sh('ps').includes('777'), 'agent stopped');
@@ -705,4 +760,39 @@ test('a page from before an update is told to reload, and its session stays', as
   await until(() => c.code === 4401, 'asked to reload');
   const again = open(t.id); await until(() => again.ready, 'session still there');
   await call('DELETE', `/api/tabs/${t.id}`);
+});
+
+test("a closed child's conversation is found for Antigravity and Codex too, to open it again", async () => {
+  const devs = require('./devices'); const home = path.join(dir, 'home'); const id = 'e72c3c6c-9ca0-4bbe-9df2-7c9fd3f814a9';
+  const agy = path.join(home, '.gemini/antigravity-cli'); fs.mkdirSync(path.join(agy, 'presence'), { recursive: true }); fs.mkdirSync(path.join(agy, 'conversations'));
+  fs.writeFileSync(path.join(agy, 'conversations', `${id}.db`), '');
+  const work = path.join(home, 'work'); fs.mkdirSync(work);
+  fs.mkdirSync(path.join(home, '.codex')); // Codex's own record of its threads, as it keeps it
+  execFileSync('python3', ['-c', `import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); c.execute('create table threads (id, created_at, updated_at, cwd, archived)'); c.execute('create table thread_spawn_edges (parent_thread_id, child_thread_id)')
+for t in [('01a2a203-8c9c-7513-95a9-5d8a065b3cd0',1000,1500),('01a2a203-8c9c-7513-95a9-5d8a065b3cd1',1100,1200),('01a2a203-8c9c-7513-95a9-5d8a065b3cd2',2000,2100)]: c.execute('insert into threads values (?,?,?,?,0)',(t[0],t[1],t[2],sys.argv[2]))
+c.execute("insert into thread_spawn_edges values ('x','01a2a203-8c9c-7513-95a9-5d8a065b3cd0')"); c.commit()`, path.join(home, '.codex/state_5.sqlite'), fs.realpathSync(work)]);
+  const session = `t-${crypto.randomBytes(5).toString('hex')}`; const was = process.env.HOME; process.env.HOME = home;
+  try {
+    execFileSync('tmux', ['-L', 'paddock', 'new-session', '-d', '-s', session, `exec 3>'${path.join(agy, 'presence', `${id}.lock`)}'; exec sleep 60`]);
+    const here = { id: 'here', local: true };
+    assert.equal(await devs.conversation(here, session, dir, 'agy'), id, 'the conversation Antigravity holds a lock for');
+    assert.equal(await devs.conversation(here, session, dir, 'codex', { dir: work, since: 1050e3, until: 1900e3 }), '01a2a203-8c9c-7513-95a9-5d8a065b3cd1',
+      'begun in its folder after it opened and before the next Codex tab did; not a subagent of it');
+    assert.equal(await devs.conversation(here, session, dir, 'codex', { dir: work, since: 2500e3 }), '', 'none begun since it opened');
+  } finally { process.env.HOME = was; execFileSync('tmux', ['-L', 'paddock', 'kill-session', '-t', `=${session}`], { stdio: 'ignore' }); }
+});
+
+test('a video plays as it comes, whatever its size: a part at a time, as a player asks', async () => {
+  const v = path.join(dir, 'clip.mp4'); fs.writeFileSync(v, '0123456789');
+  const get = (range) => fetch(`${base}/api/files/here/raw?path=${encodeURIComponent(v)}`, { headers: { ...H, ...(range && { Range: range }) } });
+  let r = await get(); assert.equal(r.status, 200); assert.equal(r.headers.get('accept-ranges'), 'bytes'); assert.equal(await r.text(), '0123456789');
+  r = await get('bytes=2-5'); assert.equal(r.status, 206); assert.equal(r.headers.get('content-range'), 'bytes 2-5/10'); assert.equal(await r.text(), '2345');
+  r = await get('bytes=7-'); assert.equal(r.status, 206); assert.equal(r.headers.get('content-range'), 'bytes 7-9/10'); assert.equal(await r.text(), '789');
+  r = await get('bytes=10-'); assert.equal(r.status, 416); await r.text();
+  const tab = await call('POST', '/api/tabs', { place: 'home:here', agent: 'shell' });
+  try {
+    r = await fetch(`${base}/api/tabs/${tab.id}/file?path=${encodeURIComponent(v)}`, { headers: H });
+    assert.equal(r.headers.get('x-stream'), '1', 'named in a terminal: the viewer streams it'); assert.deepEqual(await r.json(), { stream: v, size: 10 });
+  } finally { await call('DELETE', `/api/tabs/${tab.id}?force=1`); }
 });

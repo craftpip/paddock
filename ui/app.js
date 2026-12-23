@@ -92,6 +92,18 @@ daylight.addEventListener('change', drawTheme);
 addEventListener('storage', (e) => { if (e.key === 'theme') drawTheme(); });
 $('settingsButton').onclick = () => { hideDrawer(); drawThemes(); $('settings').showModal(); };
 $('settingsClose').onclick = () => $('settings').close();
+// The installed app on Android opens links in a tab of its own. With this on, they go to the default browser: an intent: link, which Android hands to it.
+const android = /Android/i.test(navigator.userAgent);
+const linkOut = () => android && localStorage.getItem('linkOut') === '1';
+$('linkOut').hidden = !android; $('linkOut').ariaChecked = String(linkOut());
+$('linkOut').onclick = () => { localStorage.setItem('linkOut', linkOut() ? '0' : '1'); $('linkOut').ariaChecked = String(linkOut()); };
+function openUrl(url) {
+  const mine = /^https?:\/\/[^/]+\/#artifact=([0-9a-f]{12})$/.exec(url); // an artifact an agent gave: a tab here
+  if (mine) return openArt(mine[1]);
+  if (!linkOut()) return window.open(url, '_blank', 'noopener');
+  const u = new URL(url);
+  el('a', { href: `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end` }).click();
+}
 $('signOut').onclick = async () => {
   if (!await ask('Sign out?', 'Your terminals keep running.', 'Sign out', 'Cancel')) return;
   try { await api('POST', 'signout', {}); } catch { return; }
@@ -150,13 +162,16 @@ function keyboard(t, on) {
 }
 // And gets it back whenever it went nowhere: after a menu, the image editor, a question, or a tap on the tab bar.
 if (touch) {
-  const keep = () => {
+  const keep = (typing) => {
     const a = document.activeElement;
-    if ((a && a !== document.body) || document.hidden || document.querySelector('dialog[open]') || popped.has(active)) return;
+    if ((a && a !== document.body) || document.hidden || document.querySelector('dialog:modal') || popped.has(active)) return;
     const t = panes.get(active)?.term; if (!t) return;
-    t.textarea.inputMode = 'none'; t.focus(); // without opening the keyboard
+    t.textarea.inputMode = typing === true ? '' : 'none'; t.focus(); // without opening the keyboard, unless it was open: as when a tab is held for its menu
   };
-  document.addEventListener('focusout', () => setTimeout(keep, 0));
+  document.addEventListener('focusout', (e) => {
+    const typing = !!e.target?.classList?.contains('xterm-helper-textarea') && e.target.inputMode !== 'none' && (!window.visualViewport || innerHeight - visualViewport.height > 120);
+    setTimeout(() => keep(typing), 0);
+  });
   // Also when Paddock opens or is come back to: then focus was never lost here, so nothing above runs. Again a little later, once the tab is shown.
   const soon = () => { setTimeout(keep, 0); setTimeout(keep, 600); };
   document.addEventListener('visibilitychange', soon); addEventListener('pageshow', soon); addEventListener('focus', soon);
@@ -240,14 +255,19 @@ class Pane {
   }
 
   /** On a phone a tap shows our keys together with the phone's keyboard; the next tap hides both. */
+  /** A tap on the terminal goes round three steps: the keyboard and the extra keys; then the extra keys only; then neither. */
   tapForKeys() {
-    let shown = false; // before this tap
-    this.host.addEventListener('touchstart', () => { shown = keysShown(); }, { capture: true, passive: true });
+    let keys = false; let typing = false; // before this tap
+    // The keyboard counts as open only when it takes up the screen: Back on the phone may have closed it without telling the page.
+    const keyboardUp = () => this.term.textarea.inputMode !== 'none' && document.activeElement === this.term.textarea
+      && (!window.visualViewport || innerHeight - visualViewport.height > 120);
+    this.host.addEventListener('touchstart', () => { keys = keysShown(); typing = keyboardUp(); }, { capture: true, passive: true });
     this.term.textarea.addEventListener('focus', () => { if (this.term.textarea.inputMode !== 'none') showKeys(true); });
     this.host.addEventListener('click', () => { // only a real tap gets here, not a drag or a pinch
       if (this.onLink) return; // it opened a web address: the keyboard stays as it was
-      keyboard(this.term, !shown);
-      showKeys(!shown);
+      if (typing) { keyboard(this.term, false); showKeys(true); } // keyboard down, extra keys stay
+      else if (keys) { keyboard(this.term, false); showKeys(false); } // nothing
+      else { keyboard(this.term, true); showKeys(true); } // both
     });
   }
 
@@ -271,7 +291,7 @@ class Pane {
 
   /** A click on a web address opens it here, in this browser: a program in the terminal may run on a device without one. On a file name it shows the file. */
   openLinks() {
-    const open = (e, url) => { if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener'); else if (/^file:\/\//i.test(url)) this.showFile([url]); };
+    const open = (e, url) => { if (/^https?:\/\//i.test(url)) openUrl(url); else if (/^file:\/\//i.test(url)) this.showFile([url]); };
     let over = false;
     const hover = () => { over = true; }; const leave = () => { over = false; };
     this.term.options.linkHandler = { activate: open, hover, leave, allowNonHttpProtocols: true }; // names with a link behind them
@@ -368,6 +388,7 @@ class Pane {
       try { r = await fetch(`/api/tabs/${this.tab.id}/file?${new URLSearchParams([...new Set(names)].map((p) => ['path', p]))}`); } catch { throw new Error("Paddock can't be reached."); }
       if (!r.ok) throw new Error((await r.json()).error);
       if (r.headers.get('X-Folder')) { const { folder } = await r.json(); this.hint(); showFiles(this.tab.device, folder, this.tab.id); return; } // a folder opens in Files
+      if (r.headers.get('X-Stream')) { const { stream, size: n } = await r.json(); this.hint(); return viewFile(stream, { size: n, type: mediaType(stream) }, this.tab.device, streamUrl(this.tab.device, stream, this.tab.id)); } // a video plays as it comes
       const file = await r.blob(); this.hint();
       await viewFile(decodeURIComponent(r.headers.get('X-Path')), file, this.tab.device);
     } catch (e) { this.hint(e.message, 5000); }
@@ -461,7 +482,7 @@ class Pane {
         const f = JSON.parse(data.slice(2));
         if (f.type === 'history') return this.refill(f.text);
         this.ready = true; this.delay = 1000; this.lost = false; this.doubt = false; this.flush(); this.say(); this.resize(true); drawStatus(); this.front();
-        if (active === this.tab.id && !touch && !document.querySelector('dialog[open]')) this.term.focus();
+        if (active === this.tab.id && !touch && !document.querySelector('dialog:modal')) this.term.focus();
         return;
       }
       this.stale = true;
@@ -472,7 +493,7 @@ class Pane {
       this.ready = false; drawStatus();
       if (code === 4004) { this.held = ''; load().catch(() => {}); return this.ended(); }
       if (code === 4401) return location.reload();
-      clearTimeout(this.checking);
+      clearTimeout(this.checking); this.checking = null;
       if (code !== 4002 && !this.lost && !document.hidden) { this.lost = true; return this.connect(); } // lost just now: at once, and quietly
       this.linking(code === 4002 ? `Can't reach ${deviceName(this.tab.device)}. Trying again…` : 'Connection lost. Reconnecting…');
       clearTimeout(this.retry); this.retry = setTimeout(() => { this.retry = null; this.connect(); }, this.delay);
@@ -480,7 +501,7 @@ class Pane {
     };
   }
 
-  wake() { if (this.retry) { this.delay = 1000; this.connect(); } else if (this.ready) { this.doubt = true; this.check(1500); } } // typing waits until it answers
+  wake() { if (this.retry) { this.delay = 1000; this.connect(); } else if (this.ready) { this.doubt = true; clearTimeout(this.checking); this.checking = null; this.check(1500); } } // typing waits until it answers. Ask anew each time: the last question may be answered already
   /** Resolves true once the connection is there and answers, reconnecting if it must: a phone back from its camera has often lost it. */
   async live(ms = 20000) {
     const end = performance.now() + ms; const wait = () => new Promise((ok) => setTimeout(ok, 50));
@@ -620,6 +641,75 @@ class Pane {
   }
 }
 
+// ---------- artifact tabs: an artifact open among the terminal tabs, kept by this browser. It moves and splits as they do.
+const ART_SVG = '<svg viewBox="0 0 16 16"><rect x="2.500" y="2.500" width="11" height="11" rx="2"/><path d="M2.500 6h11M6 6v7.500"/></svg>';
+const NIL = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : NIL), apply: () => NIL, set: () => true }); // an artifact has no terminal: whatever is asked of one does nothing
+let artTabs = (() => { try { return JSON.parse(localStorage.getItem('artTabs')) || []; } catch { return []; } })(); // [{ id, slug, name, before }]
+const saveArtTabs = () => localStorage.setItem('artTabs', JSON.stringify(artTabs));
+/** The terminal tabs with the artifact tabs among them, each before the tab it was put before. */
+function withArtTabs(tabs) {
+  const out = tabs.filter((t) => !t.art);
+  for (const a of artTabs) { const at = out.findIndex((x) => x.id === a.before); out.splice(at < 0 ? out.length : at, 0, { id: a.id, art: a.slug, name: a.name, command: '', device: '', path: '', place: '' }); }
+  return out;
+}
+const artUrl = (m, v) => `/artifacts/${m.slug}/${v.id}/${m.key}/`; // its files load beside it, by relative path
+class ArtPane {
+  constructor(tab) {
+    this.tab = tab; this.term = NIL; this.meta = null; this.at = -1;
+    this.head = el('div', { className: 'head' });
+    this.frame = this.newFrame('');
+    this.root = el('div', { className: 'pane art' }, this.head, this.frame);
+    this.root.addEventListener('pointerdown', () => { if (active !== tab.id) { active = tab.id; render(); } }, true);
+    $('panes').append(this.root);
+    this.refresh();
+  }
+  newFrame(url) {
+    const f = el('iframe', { className: 'artFrame', title: this.tab.name }); f.setAttribute('sandbox', 'allow-scripts allow-forms allow-popups allow-modals allow-downloads'); f.referrerPolicy = 'no-referrer';
+    if (url) f.src = url; return f;
+  }
+  async refresh() {
+    let m; try { m = await api('GET', `artifacts/${this.tab.art}`); } catch { this.meta = null; this.draw(); return; }
+    const live = !this.meta || this.at === this.meta.versions.length - 1;
+    this.meta = m; if (live) this.at = m.versions.length - 1;
+    const mine = artTabs.find((a) => a.id === this.tab.id); if (mine && mine.name !== m.title) { mine.name = m.title; saveArtTabs(); load().catch(() => {}); }
+    this.draw();
+  }
+  /** Its page, a fresh frame for each: a browser can bring an old frame's page back from its history and show it under another title. */
+  draw() {
+    const m = this.meta; const v = m?.versions[this.at]; const url = v ? artUrl(m, v) : '';
+    if (this.frame.getAttribute('src') !== (url || null)) { const f = this.newFrame(url); this.frame.replaceWith(f); this.frame = f; }
+    if (this.tab.id === active) drawStatus();
+    const t = state.tabs.find((x) => x.id === this.tab.id); if (t) drawHead(this, t);
+  }
+  version(step) { if (!this.meta) return; this.at = Math.max(0, Math.min(this.meta.versions.length - 1, this.at + step)); this.draw(); }
+  resize() {} front() {} hint() {} away() {} addFiles() {} fetchPast() {}
+  dispose() { this.root.remove(); }
+}
+// Paddock's keys pressed in an artifact's page come here from it, as if pressed here: the next tab, and the app's own
+addEventListener('message', (e) => {
+  const k = e.data?.paddockKey; if (!k || typeof k.key !== 'string' || ![...panes.values()].some((p) => p instanceof ArtPane && p.frame.contentWindow === e.source)) return;
+  if (!(k.key === 'Tab' || /^[1-9wWtT]$/.test(k.key))) return;
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: k.key, code: String(k.code || '').slice(0, 20), ctrlKey: !!k.ctrl, metaKey: !!k.meta, shiftKey: !!k.shift, bubbles: true, cancelable: true }));
+});
+async function openArt(slug) {
+  let m; try { m = await api('GET', `artifacts/${slug}`); } catch (e) { await ask("Can't open that artifact", e.message, 'OK'); return; }
+  const id = `a${slug}`;
+  if (!artTabs.some((a) => a.id === id)) { // after the tab in front, and the children it has
+    const at = state.tabs.findIndex((t) => t.id === active); const group = new Set([active]); let i = at + 1;
+    while (at >= 0 && state.tabs[i]?.parent && group.has(state.tabs[i].parent)) group.add(state.tabs[i++].id);
+    artTabs.push({ id, slug, name: m.title, before: at < 0 ? '' : state.tabs[i]?.id || '' }); saveArtTabs();
+    state.tabs = withArtTabs(state.tabs);
+  }
+  hideDrawer(); $('artView').close(); show(id); drawArts();
+}
+function closeArtTab(t) {
+  const i = state.tabs.findIndex((x) => x.id === t.id);
+  artTabs = artTabs.filter((a) => a.id !== t.id).map((a) => (a.before === t.id ? { ...a, before: state.tabs[i + 1]?.id || '' } : a)); saveArtTabs();
+  layout = prune(layout, (id) => id !== t.id);
+  if (active === t.id) active = leaves(layout)[0] || (state.tabs[i - 1] || state.tabs[i + 1])?.id || '';
+  state.tabs = withArtTabs(state.tabs); render(); drawArts();
+}
+
 // A file dropped anywhere must not replace the page.
 for (const type of ['dragover', 'drop']) addEventListener(type, (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 
@@ -650,6 +740,7 @@ channel.onmessage = ({ data: { type, id } }) => {
 /** Open the tab's window where it was last time. Kept by tab name, so closing and reopening a project finds it again.
  *  False when the browser blocked it. */
 function openWindow(t, nth = 0, spot = null) {
+  if (t.art) { const p = panes.get(t.id); const v = p?.meta?.versions[p.at]; return !!window.open(v ? artUrl(p.meta, v) : `/#artifact=${t.art}`, '_blank'); }
   let at = { x: screenX + 60 + (nth % 8) * 44, y: screenY + 60 + (nth % 8) * 36, w: 900, h: 600 };
   try { at = JSON.parse(localStorage.getItem(`window:${t.name}`)) || at; } catch { /* use the default */ }
   if (spot) Object.assign(at, spot);
@@ -681,13 +772,13 @@ function switchMode() {
   if (touch) return;
   const on = !inWindows();
   localStorage.setItem('windows', on ? '1' : '0'); drawMode();
-  if (on) popOut(...state.tabs.filter((t) => !popped.has(t.id)));
+  if (on) popOut(...state.tabs.filter((t) => !popped.has(t.id) && !t.art));
   else for (const id of popped) channel.postMessage({ type: 'close', id });
 }
 addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyE') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) switchMode(); }
   // Next and previous tab. Only an installed app gets these keys; in a normal browser window they are the browser's own.
-  if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'Tab' && !POP && !document.querySelector('dialog[open]')) {
+  if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'Tab' && !POP && !document.querySelector('dialog:modal')) {
     e.preventDefault(); e.stopPropagation();
     const n = state.tabs.length; const i = state.tabs.findIndex((t) => t.id === active);
     if (n > 1) show(state.tabs[(i + (e.shiftKey ? n - 1 : 1)) % n].id);
@@ -702,7 +793,7 @@ async function appKeys(e) {
   if (e.shiftKey ? k !== 't' || POP : k !== 'w' && (POP || (k !== 't' && !digit))) return;
   e.stopPropagation(); // not for the terminal
   if (POP) return; // the browser closes the window, and the tab goes back
-  const open = [...document.querySelectorAll('dialog[open]')].at(-1);
+  const open = [...document.querySelectorAll('dialog:modal')].at(-1);
   if (k === 'w' && !open && !state.tabs.length) return; // nothing left to close but the app
   e.preventDefault();
   if (e.repeat) return;
@@ -714,7 +805,7 @@ async function appKeys(e) {
   if (!t || closing) return;
   closing = closeTab(t);
   try { await closing; } finally { closing = null; }
-  if (!inWindows() && !document.querySelector('dialog[open]')) panes.get(active)?.term.focus(); // type on in the next one
+  if (!inWindows() && !document.querySelector('dialog:modal')) panes.get(active)?.term.focus(); // type on in the next one
 }
 /** Bring back the tab that was closed last, here or on another screen. */
 async function reopen() {
@@ -731,7 +822,7 @@ async function reopen() {
 }
 // In every dialog Enter presses the main button, and Escape closes it (the browser does that). Another button you moved to yourself is pressed instead.
 addEventListener('keydown', (e) => {
-  const d = [...document.querySelectorAll('dialog[open]')].at(-1);
+  const d = [...document.querySelectorAll('dialog:modal')].at(-1);
   if (e.key !== 'Enter' || !d || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
   const at = document.activeElement;
   if (at?.matches('input')) return; // its form does it
@@ -756,12 +847,13 @@ $('pop').onclick = () => { const t = state.tabs.find((x) => x.id === active); if
 
 // ---------- tabs
 const deviceName = (id) => state.devices.find((d) => d.id === id)?.name || id;
-const where = (p) => [deviceName(p.device), p.path, p.command].filter(Boolean).join(' · ');
+const where = (p) => (p.art ? `Artifact: ${p.name}` : [deviceName(p.device), p.path, p.command].filter(Boolean).join(' · '));
 
 const CROSS = '<svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg>';
 const PENCIL = '<svg viewBox="0 0 16 16"><path d="M3 13l.7-3L10.5 3.2l2.3 2.3L6 12.3z"/></svg>';
 /** The icon for what runs in a tab or project: an agent, a plain shell, or some other command. */
-function glyph({ command }) {
+function glyph({ command, art }) {
+  if (art) { const g = el('span', { className: 'glyph', innerHTML: ART_SVG }); g.ariaHidden = 'true'; return g; }
   const name = command.trim().split(/\s+/)[0].split('/').pop();
   return icon(Object.hasOwn(COLORS, name) ? name : name ? 'command' : 'shell');
 }
@@ -785,7 +877,7 @@ function projectLetters(name) {
   return code(name, more);
 }
 /** A tab's icon, with its device's letters on the corner. */
-function tabGlyph(t) { const g = glyph(t); g.dataset.device = initials(t.device); return g; }
+function tabGlyph(t) { const g = glyph(t); if (!t.art) g.dataset.device = initials(t.device); return g; }
 const deviceIcon = (id) => icon(state.devices.find((d) => d.id === id)?.icon);
 
 /** The sidebar's order: latest activity first, also between devices. It waits while you are pointing at it, so nothing moves away from under the mouse. */
@@ -805,6 +897,8 @@ function rowsOf() {
   }
   return [...state.projects, ...others.values()];
 }
+/** A home folder: ~, /home/<name>, /root or /Users/<name>. */
+const atHome = (path) => /^(~|\/home\/[^/]+|\/root|\/Users\/[^/]+)\/*$/.test(path || '');
 function drawTree(now) {
   const rows = [];
   const place = (p) => { const n = order.indexOf(p.id); return n < 0 ? order.length : n; };
@@ -816,7 +910,7 @@ function drawTree(now) {
     for (const p of list) {
       const open = state.tabs.filter((t) => t.place === p.id);
       const item = el('div', { className: 'item', title: open.length ? '' : where(p) }, // with tabs open, its list says where
-        el('button', { className: 'go', onclick: () => { hideDrawer(); choose(p.device, p.loose ? '' : p.id); openMenu(); } }, ...(p.loose ? [icon(p.path === '~' ? 'home' : 'folder')] : []), el('span', { textContent: p.name })));
+        el('button', { className: 'go', onclick: () => { hideDrawer(); choose(p.device, p.loose ? '' : p.id); openMenu(); } }, ...(p.loose || atHome(p.path) ? [icon(atHome(p.path) ? 'home' : 'folder')] : []), el('span', { textContent: p.name })));
       if (open.length || p.resumes) item.append(el('button', { className: 'act cont', ariaLabel: `Continue ${p.name}`, onclick: () => { hideDrawer(); continueProject(p); } }, el('span', { textContent: 'Continue' })));
       if (!p.loose) item.append(el('button', { className: 'act', innerHTML: PENCIL, title: 'Edit', ariaLabel: `Edit ${p.name}`, onclick: () => edit(p, true) }));
       if (open.length) item.append(el('span', { className: 'live' }, ...open.slice(0, 3).map(glyph), ...(open.length > 3 ? [`+${open.length - 3}`] : [])));
@@ -849,7 +943,7 @@ function drawBeside() {
   }));
   box.ariaLabel = `Open tabs of ${p.name}`; box.hidden = false;
   const r = item.getBoundingClientRect();
-  box.style.left = `${Math.min($('side').getBoundingClientRect().right - 3, innerWidth - box.offsetWidth - 6)}px`;
+  box.style.left = `${Math.min($('side').getBoundingClientRect().right - 1, innerWidth - box.offsetWidth - 6)}px`; // over the sidebar's line, so the two are one
   box.style.top = `${Math.max(6, Math.min(r.top - 5, innerHeight - box.offsetHeight - 6))}px`;
   if (had) box.querySelector(`[data-id="${had}"] .open`)?.focus();
 }
@@ -913,6 +1007,7 @@ async function terminalHere(device, path) {
   } catch (e) { await ask("Couldn't open a tab there", e.message, 'OK'); }
 }
 async function tabMenu(e, t) {
+  if (t.art) return;
   const me = { id: t.agent, command: t.command };
   const head = [ctxRow(t.place, me, 'New chat', t.agentName || '', t.id), filesRow('Show in Files', t.device, () => tabFolder(t), t.id), el('hr'), el('p', { textContent: 'New chat with' })];
   showCtx(e, `${t.name} menu`, [...head, el('p', { textContent: `Looking for agents on ${deviceName(t.device)}…` })]);
@@ -952,7 +1047,9 @@ function holdMenu(box, find, open) {
 const tabOf = (x) => state.tabs.find((t) => t.id === x.closest('[data-id]')?.dataset.id);
 holdMenu($('tabs'), (x) => !x.closest('.x') && tabOf(x), tabMenu);
 holdMenu($('tree'), (x) => { const id = x.closest('[data-project]')?.dataset.project; return id && rowsOf().find((p) => p.id === id); }, projectMenu);
-addEventListener('blur', hideCtx); addEventListener('resize', hideCtx);
+// A narrower or wider window moves things, so the menu goes; the keyboard opening or closing changes only the height, and it stays.
+let ctxWidth = innerWidth;
+addEventListener('blur', hideCtx); addEventListener('resize', () => { if (innerWidth !== ctxWidth) hideCtx(); ctxWidth = innerWidth; });
 $('tree').addEventListener('scroll', hideCtx);
 $('ctx').addEventListener('keydown', (e) => {
   const step = { ArrowUp: -1, ArrowDown: 1 }[e.key]; const all = [...$('ctx').querySelectorAll('.open')];
@@ -967,6 +1064,7 @@ function drawStatus() {
   const p = panes.get(active);
   if (!p) return bar.replaceChildren(el('span', { className: 'seg1', textContent: 'No terminal open' }));
   const t = state.tabs.find((x) => x.id === active) || p.tab;
+  if (t.art) { const v = p.meta?.versions[p.at]; return bar.replaceChildren(el('span', { className: 'agent' }, glyph(t), 'Artifact'), el('span', { className: 'seg1', textContent: v ? `${v.id} of ${p.meta.versions.length} · ${madeBy(v.by, true)}` : t.name })); }
   const mark = glyph(t);
   const agent = el('span', { className: 'agent' }, mark, t.agentName || t.name);
   agent.style.background = mark.style.getPropertyValue('--c');
@@ -1144,6 +1242,7 @@ function unsplit(id) {
 }
 /** The project a tab belongs to, with what tells it from its other tabs. Outside any project: its folder. */
 function projectOf(t) {
+  if (t.art) return t.name;
   const name = state.projects.find((p) => p.id === t.place)?.name;
   if (!name) return /^~?\/*$/.test(t.path) ? `Home folder · ${t.name}` : `${t.path.replace(/\/+$/, '').split('/').pop()} · ${t.name}`;
   return t.name === name || (t.name.startsWith(`${name} `) && /^ \d+$/.test(t.name.slice(name.length))) ? t.name : `${name} · ${t.name}`;
@@ -1151,12 +1250,23 @@ function projectOf(t) {
 /** The line of text above each terminal. In a split: drag it to move the terminal. */
 function drawHead(p, t) {
   const split = shown().length > 1;
+  if (t.art) {
+    const m = p.meta; const v = m?.versions[p.at];
+    const nav = (step, label, d) => el('button', { className: 'ver', innerHTML: `<svg viewBox="0 0 16 16"><path d="${d}"/></svg>`, title: label, ariaLabel: label, disabled: !m || (step < 0 ? p.at <= 0 : p.at >= m.versions.length - 1), onpointerdown: (e) => e.stopPropagation(), onclick: () => p.version(step) });
+    p.head.replaceChildren(glyph(t), el('span', { className: 'name', textContent: m?.title || t.name }), el('span', { className: 'at', textContent: v ? `${madeBy(v.by, true)} · ${ago(v.at)}${v.label ? ` · ${v.label}` : ''}` : m === null ? 'This artifact is gone' : '' }),
+      ...(m ? [nav(-1, 'Older version', 'M10 3.500L5.500 8l4.500 4.500'), el('span', { className: 'vn', textContent: `${v.id} of ${m.versions.length}` }), nav(1, 'Newer version', 'M6 3.500L10.500 8 6 12.500'),
+        el('a', { className: 'browse', href: artUrl(m, v), target: '_blank', rel: 'noopener', title: 'Open in new window', onpointerdown: (e) => e.stopPropagation(), innerHTML: '<svg viewBox="0 0 16 16"><path d="M9 2.500h4.500V7M13.500 2.500L7.500 8.500M11.500 9.500v3.500a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5h3.500"/></svg><span>New window</span>' })] : []),
+      ...(split ? [el('button', { innerHTML: CROSS, title: 'Take out of the split (the tab stays open)', ariaLabel: `Take ${t.name} out of the split`, onclick: () => unsplit(t.id) })] : []));
+    p.head.title = t.name;
+  } else {
   const browse = el('button', { className: 'browse', innerHTML: '<svg viewBox="0 0 16 16"><path d="M2 4.500A1.500 1.500 0 0 1 3.500 3h2.800l1.400 1.600h4.800A1.500 1.500 0 0 1 14 6.100v5.400a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 11.500z"/></svg><span>Explore Files</span>',
     title: 'Explore Files', ariaLabel: `Explore the files in ${t.name}'s folder`, onpointerdown: (e) => e.stopPropagation(),
     onclick: async () => { browse.classList.add('down'); try { showFiles(t.device, await tabFolder(t), t.id); } finally { setTimeout(() => browse.classList.remove('down'), 150); } } });
-  p.head.replaceChildren(tabGlyph(t), el('span', { className: 'name', textContent: projectOf(t) }), el('span', { className: 'at', textContent: t.path }), browse,
+  p.head.replaceChildren(tabGlyph(t), el('span', { className: 'name', textContent: projectOf(t) }), el('span', { className: 'at', textContent: t.path }),
+    ...(t.full ? [el('span', { className: 'full', textContent: 'Full permissions' })] : []), browse,
     ...(split ? [el('button', { innerHTML: CROSS, title: 'Take out of the split (the tab stays open)', ariaLabel: `Take ${t.name} out of the split`, onclick: () => unsplit(t.id) })] : []));
   p.head.title = `${projectOf(t)}: ${where(t)}`;
+  }
   if (!split) { p.head.onpointerdown = null; return; }
   p.head.onpointerdown = (e) => {
     if (e.button || e.target.closest('button')) return;
@@ -1216,7 +1326,7 @@ function render() {
   const scrolled = $('tabs').scrollLeft;
   reflow($('tabs'), () => { $('tabs').replaceChildren(...state.tabs.map((t) => {
     const tab = el('div', { className: 'tab', title: where(t) },
-      el('button', { className: 'pick', onclick: () => show(t.id) }, tabGlyph(t), el('span', { className: 'name', textContent: t.name })),
+      el('button', { className: 'pick', onclick: () => show(t.id) }, tabGlyph(t), el('span', { className: 'name', textContent: t.name }), ...(t.full ? [el('span', { className: 'full', textContent: 'FULL', title: 'Full permissions: it asks no questions before it acts' })] : [])),
       el('button', { className: 'x', innerHTML: CROSS, title: appHint('Close tab', 'W'), ariaLabel: `Close ${t.name}`, onclick: () => closeTab(t) }));
     tab.onauxclick = (e) => { if (e.button === 1) closeTab(t); };
     if (!touch) tab.oncontextmenu = (e) => tabMenu(e, t);
@@ -1236,13 +1346,13 @@ function render() {
   const now = state.tabs.find((t) => t.id === active);
   for (const id of visible) {
     const t = state.tabs.find((x) => x.id === id);
-    if (!panes.has(id)) panes.set(id, new Pane(t));
+    if (!panes.has(id)) panes.set(id, t.art ? new ArtPane(t) : new Pane(t));
     drawHead(panes.get(id), t);
   }
   for (const [id, p] of panes) { p.root.toggleAttribute('data-on', visible.includes(id)); p.root.toggleAttribute('data-active', id === active); }
   $('empty').hidden = !!state.tabs.length;
   placePanes();
-  drawTree(now); drawStatus(); drawAll(now); drawWork();
+  drawTree(now); drawStatus(); drawAll(now); drawWork(); if (!POP) drawArts(); // its list marks the artifact in front
   // extras/kwin looks for the title of a pop-up. In front of the app's own title the browser puts "Paddock - ": without a word between, that reads as the project.
   document.title = POP ? `${now.name} · Paddock` : !now ? 'Paddock' : isApp.matches ? `Project: ${projectOf(now)}` : now.name;
   if (POP) windowIcon(now);
@@ -1326,7 +1436,7 @@ function drawAll(now) {
   fitAll();
   reflow($('tabList'), () => $('tabList').replaceChildren(...state.tabs.map((t) => {
     const row = el('div', { className: 'project' }, glyph(t),
-      el('button', { className: 'open', onclick: () => { $('switcher').close(); show(t.id); } }, t.name, el('span', { textContent: `${deviceName(t.device)} · ${t.path}` })),
+      el('button', { className: 'open', onclick: () => { $('switcher').close(); show(t.id); } }, t.name, el('span', { textContent: t.art ? 'Artifact' : `${deviceName(t.device)} · ${t.path}` })),
       el('button', { className: 'x', innerHTML: CROSS, ariaLabel: `Close ${t.name}`, onclick: () => closeTab(t) }));
     row.dataset.id = t.id;
     if (t.parent && state.tabs.some((x) => x.id === t.parent)) row.classList.add('child'); // under the tab whose agent opened it
@@ -1336,22 +1446,45 @@ function drawAll(now) {
   })));
 }
 /** Saves a new order; called with no id when an item was put back where it was. */
+/** Tabs in order, each child right after its parent, among its brothers and sisters as they were. The server keeps the same order. */
+function grouped(tabs) {
+  const ids = new Set(tabs.map((t) => t.id)); const kids = new Map(); const out = [];
+  for (const t of tabs) if (t.parent && ids.has(t.parent) && t.parent !== t.id) kids.set(t.parent, [...(kids.get(t.parent) || []), t]);
+  const put = (t, n = 0) => { if (out.includes(t) || n > 50) return; out.push(t); for (const k of kids.get(t.id) || []) put(k, n + 1); };
+  for (const t of tabs) if (!(t.parent && ids.has(t.parent))) put(t);
+  for (const t of tabs) put(t); // a loop of parents, which shouldn't be
+  return out;
+}
 const mover = (what, draw) => async (id, before) => {
   if (id) {
     const list = state[what]; const item = list.find((x) => x.id === id);
     if (item) {
       const rest = list.filter((x) => x !== item); const at = rest.findIndex((x) => x.id === before);
-      rest.splice(at < 0 ? rest.length : at, 0, item); state[what] = rest; late = true;
+      rest.splice(at < 0 ? rest.length : at, 0, item); state[what] = what === 'tabs' ? grouped(rest) : rest; late = true;
     }
   }
   if (late) { late = false; draw(); }
   if (!id) return;
+  if (what === 'tabs') {
+    const order = state.tabs.map((t) => t.id); const nextReal = (from) => order.slice(order.indexOf(from)).find((x) => !x.startsWith('a') || !artTabs.some((a) => a.id === x)) || '';
+    const mine = artTabs.find((a) => a.id === id);
+    if (mine) { mine.before = order[order.indexOf(id) + 1] || ''; saveArtTabs(); return; } // kept by this browser
+    for (const a of artTabs) a.before = order[order.indexOf(a.id) + 1] || ''; saveArtTabs(); // they stay where they are seen
+    before = before && artTabs.some((a) => a.id === before) ? nextReal(before) : before;
+  }
   loading++; // an answer already on its way has the old order
   try { await api('POST', `${what}/${id}/move`, { before }); } catch { /* the next refresh shows the real order */ }
   load().catch(() => {});
 };
-sortable($('tabs'), mover('tabs', () => render()), dropping);
-sortable($('tabList'), mover('tabs', () => render()), null, true); // on a phone tabs are reordered here: the tab bar's hold opens a menu
+// A child tab stays beside its parent: it moves only among its brothers and sisters, and others go past the whole group.
+const parentIn = (x) => { const t = state.tabs.find((y) => y.id === x.dataset.id); return t?.parent && state.tabs.some((y) => y.id === t.parent) ? t.parent : ''; };
+const tabRules = {
+  can: (it, o) => parentIn(it) === parentIn(o),
+  last: (o) => { const of = (id) => state.tabs.filter((t) => t.parent === id).map((t) => t.id); const ids = new Set(); const add = (id) => { for (const k of of(id)) if (!ids.has(k)) { ids.add(k); add(k); } }; add(o.dataset.id);
+    let end = o; for (let x = o.nextElementSibling; x && ids.has(x.dataset.id); x = x.nextElementSibling) end = x; return end; },
+};
+sortable($('tabs'), mover('tabs', () => render()), dropping, false, tabRules);
+sortable($('tabList'), mover('tabs', () => render()), null, true, tabRules); // on a phone tabs are reordered here: the tab bar's hold opens a menu
 function fitAll() {
   $('all').hidden = true; // measure the tabs without it
   $('all').hidden = !state.tabs.length || (!narrow.matches && $('tabs').scrollWidth <= $('tabs').clientWidth);
@@ -1363,33 +1496,49 @@ $('switcherNew').onclick = () => { $('switcher').close(); openMenu(); };
 
 function show(id) {
   active = id; inView = ''; render();
-  const t = inWindows() && state.tabs.find((x) => x.id === id);
+  const t = inWindows() && state.tabs.find((x) => x.id === id && !x.art);
   if (t) { popOut(t); return; }
   const p = panes.get(id);
-  if (p) { p.resize(); p.front(); if (touch) keyboard(p.term, keysShown()); else p.term.focus(); } // on a phone, don't open the keyboard just to look at a tab
+  if (p && !t?.art && !(p instanceof ArtPane)) { p.resize(); p.front(); if (touch) keyboard(p.term, keysShown()); else p.term.focus(); } // on a phone, don't open the keyboard just to look at a tab
 }
 
 let loading = 0;
-let latest;
+let latest; let lastState = '';
 function load() {
   const n = ++loading;
   return latest = (async () => {
     const next = await api('GET', 'state');
     if (n !== loading) return latest; // something newer happened meanwhile: done when that is in
-    const same = JSON.stringify(next) === JSON.stringify(state);
-    state = next; setOrder(next.recent);
-    if (!same) { render(); drawArts(); }
+    const json = JSON.stringify(next); const same = json === lastState;
+    lastState = json; state = next; state.tabs = withArtTabs(next.tabs); setOrder(next.recent);
+    if (!same) { render(); drawArts(); for (const p of panes.values()) if (p instanceof ArtPane && p.meta && state.artifacts?.find((a) => a.slug === p.tab.art)?.version !== p.meta.versions.at(-1).id) p.refresh(); }
   })();
 }
 
 // ---------- artifacts: pages agents made. A list, like Open tabs, and each page in a window of its own, with its versions.
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString(); };
-const madeBy = (by) => (by ? `${by.agent} in ${by.name}` : 'an agent');
+/** "Claude in paddock": the agent and the project it was in; `full` adds the device and the tab. */
+const madeBy = (by, full) => {
+  if (!by) return 'Made outside any tab';
+  const where = by.project || by.name;
+  return `${by.agent} in ${where}${full && by.device ? ` on ${by.device}` : ''}${full && by.project && by.name !== by.project ? ` · tab ${by.name}` : ''}`;
+};
 let art = null; // the one open: { slug, meta, at: which version }
 function drawArts() {
   const list = state.artifacts || [];
-  $('artsButton').hidden = !!POP || !list.length;
-  $('artsNew').hidden = !list.some((a) => a.updated > Number(localStorage.getItem('artsSeen') || 0)); // changed since the list was last opened
+  $('artsButton').hidden = !!POP; // always there, so it can be found before the first one
+  const shut = localStorage.getItem('artsShut') === '1';
+  $('sideArts').classList.toggle('shut', shut); $('artsButton').setAttribute('aria-expanded', String(!shut));
+  if (!shut) localStorage.setItem('artsSeen', Date.now()); // seen: the list is in sight
+  $('artsNew').hidden = !shut || !list.some((a) => a.updated > Number(localStorage.getItem('artsSeen') || 0)); // changed since the list was last open
+  $('sideArtList').replaceChildren(...list.map((a) => { // in the sidebar, under the projects
+    const item = el('div', { className: 'item', title: `${madeBy(a.by)} · ${a.version} · ${ago(a.updated)}` },
+      el('button', { className: 'go', onclick: () => { hideDrawer(); openArt(a.slug); } }, el('span', { className: 'glyph', innerHTML: '<svg viewBox="0 0 16 16"><rect x="2.500" y="2.500" width="11" height="11" rx="2"/><path d="M2.500 6h11M6 6v7.500"/></svg>' }), el('span', { textContent: a.title })));
+    item.append(el('a', { className: 'act', href: `/artifacts/${a.slug}/${a.version}/${a.key}/`, target: '_blank', rel: 'noopener', title: 'Open in new window', ariaLabel: `Open ${a.title} in a new window`, onclick: hideDrawer,
+      innerHTML: '<svg viewBox="0 0 16 16"><path d="M9 2.500h4.500V7M13.500 2.500L7.500 8.500M11.500 9.500v3.500a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5h3.500"/></svg>' }));
+    if (active === `a${a.slug}`) item.dataset.on = '';
+    return item;
+  }));
   if ($('arts').open) {
     $('artList').replaceChildren(...list.map((a) => {
       const row = el('div', { className: 'project' }, el('span', { className: 'glyph', innerHTML: '<svg viewBox="0 0 16 16"><rect x="2.500" y="2.500" width="11" height="11" rx="2"/><path d="M2.500 6h11M6 6v7.500"/></svg>' }),
@@ -1408,26 +1557,36 @@ function drawArts() {
   }
 }
 function drawArt() {
-  const m = art.meta; const v = m.versions[art.at]; const url = `/artifacts/${m.slug}/${v.id}`;
+  const m = art.meta; const v = m.versions[art.at]; const url = `/artifacts/${m.slug}/${v.id}/${m.key}/`; // its files load beside it, by relative path
   $('artTitle').textContent = m.title;
-  $('artWhere').textContent = `${madeBy(v.by)} · ${ago(v.at)}${v.label ? ` · ${v.label}` : ''}`;
+  $('artWhere').textContent = `${madeBy(v.by, true)} · ${ago(v.at)}${v.label ? ` · ${v.label}` : ''}`;
   $('artVersion').textContent = `${v.id} of ${m.versions.length}`;
   $('artPrev').disabled = art.at === 0; $('artNext').disabled = art.at === m.versions.length - 1;
-  if ($('artFrame').getAttribute('src') !== url) $('artFrame').src = url;
+  if ($('artFrame').getAttribute('src') !== url) frameFor(url);
   $('artOpen').href = url;
 }
-async function openArt(slug) {
-  let m; try { m = await api('GET', `artifacts/${slug}`); } catch (e) { await ask("Can't open that artifact", e.message, 'OK'); return; }
-  art = { slug, meta: m, at: m.versions.length - 1 };
-  $('arts').close(); hideDrawer(); drawArt();
-  if (!$('artView').open) $('artView').showModal();
+/** A new frame for each page: a browser can bring an old frame's page back from its history (Chrome on Android does, after a reload), and show it under another title. */
+function frameFor(url) {
+  const old = $('artFrame'); const f = old.cloneNode(false);
+  if (url) f.src = url; else f.removeAttribute('src');
+  old.replaceWith(f);
 }
-$('artsButton').onclick = () => { hideDrawer(); localStorage.setItem('artsSeen', Date.now()); $('arts').showModal(); drawArts(); };
+$('artsButton').onclick = () => { localStorage.setItem('artsShut', $('sideArts').classList.contains('shut') ? '0' : '1'); drawArts(); }; // folds open and shut
 $('artsClose').onclick = () => $('arts').close();
 $('artPrev').onclick = () => { if (art.at > 0) { art.at--; drawArt(); } };
 $('artNext').onclick = () => { if (art.at < art.meta.versions.length - 1) { art.at++; drawArt(); } };
 $('artClose').onclick = () => $('artView').close();
-$('artView').addEventListener('close', () => { art = null; $('artFrame').removeAttribute('src'); $('artFrame').src = 'about:blank'; });
+$('artView').addEventListener('close', () => { art = null; frameFor(''); drawArts(); });
+// Moved by its head, as a window is
+$('artView').querySelector('.artHead').addEventListener('pointerdown', (e) => {
+  if (touch || e.button || e.target.closest('button')) return;
+  const v = $('artView'); const [x0, y0] = (v.style.translate || '0px 0px').split(' ').map(parseFloat); const sx = e.clientX; const sy = e.clientY;
+  const r = v.getBoundingClientRect(); $('artFrame').style.pointerEvents = 'none'; // or the page in it takes the pointer
+  const move = (m) => { const dx = Math.max(-r.left, Math.min(innerWidth - r.right, m.clientX - sx)); const dy = Math.max(-r.top, Math.min(innerHeight - r.top - 40, m.clientY - sy)); v.style.translate = `${x0 + dx}px ${y0 + dy}px`; };
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); $('artFrame').style.pointerEvents = ''; };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+});
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('artView').open && $('artView').contains(document.activeElement)) $('artView').close(); });
 $('artDelete').onclick = async () => {
   const a = art; if (!a) return;
   if (!await ask(`Delete ${a.meta.title}?`, 'All its versions go. Agents can\'t bring it back.', 'Delete', 'Keep')) return;
@@ -1449,6 +1608,7 @@ $('askYes').onclick = () => $('ask').close('yes');
 $('askNo').onclick = () => $('ask').close();
 
 async function closeTab(t) {
+  if (t.art) return closeArtTab(t);
   const going = (on) => { for (const x of document.querySelectorAll(`[data-id="${t.id}"]`)) x.toggleAttribute('data-going', on); };
   going(true);
   try { await api('DELETE', `tabs/${t.id}`); }
@@ -1631,8 +1791,9 @@ function showChosen() {
   }
 }
 sortable($('places'), mover('projects', () => { render(); drawMenu(); }));
+$('fullPerm').onclick = () => { fullPerm = !fullPerm; $('fullPerm').ariaChecked = String(fullPerm); };
 function openMenu() {
-  if (!$('menu').open) { $('find').value = ''; marked = ''; steering = byHand = false; }
+  if (!$('menu').open) { $('find').value = ''; marked = ''; steering = byHand = false; fullPerm = false; $('fullPerm').ariaChecked = 'false'; } // off again each time: it is not for every tab
   redraw(); startDevice = homeDevice;
   // A search can go to any device: have its agents ready.
   if (!touch) for (const d of state.devices) if (d.id !== homeDevice && !agents.has(d.id)) api('GET', `agents/${d.id}`).then((list) => { if (!agents.has(d.id)) agents.set(d.id, list); }, () => {});
@@ -1647,19 +1808,20 @@ function goTo(t) {
 }
 /** A new session, or with `resume` the last one: its open tab, else the agent's last conversation in that folder. */
 /** A new tab goes right after `after`, the tab you were on, not at the end. */
-async function openTab(place, a, resume = false, after = active) {
+let fullPerm = false; // the switch in New tab: the agent starts with its flag for no permission questions
+async function openTab(place, a, resume = false, after = active, full = false) {
   if (resume) {
     await load(); // it may have been closed on another device
     const last = lastTab(place, a);
     if (last) return goTo(last);
   }
   const size = panes.get(active)?.term || { cols: 120, rows: 32 };
-  const t = await api('POST', 'tabs', { place, agent: a.id, cols: size.cols, rows: size.rows, continue: resume, after });
+  const t = await api('POST', 'tabs', { place, agent: a.id, cols: size.cols, rows: size.rows, continue: resume, after, full });
   active = t.id; await load(); show(t.id);
 }
 async function openAgent(place, a, btn, resume) {
   $('menuErr').textContent = ''; btn.disabled = true;
-  try { await openTab(place, a, resume); $('menu').close(); panes.get(active)?.term.focus(); }
+  try { await openTab(place, a, resume, active, fullPerm); $('menu').close(); panes.get(active)?.term.focus(); }
   catch (e) { $('menuErr').textContent = e.message; btn.disabled = false; }
 }
 async function removeAgent(a) {
@@ -1725,9 +1887,13 @@ async function removeDevice(d) {
 
 // ---------- a file named in a terminal
 let viewing = ''; // its address in this browser
+/** A video or audio file plays from the device as it comes, whatever its size: the player asks for the parts it needs. */
+const MEDIA = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', flac: 'audio/flac', opus: 'audio/ogg' };
+const mediaType = (p) => MEDIA[/\.(\w+)$/.exec(p)?.[1].toLowerCase()] || '';
+const streamUrl = (device, p, tab) => `/api/files/${encodeURIComponent(device)}/raw?${new URLSearchParams({ path: p, ...(tab && { tab }) })}`;
 const size = (n) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`);
-async function viewFile(path, file, device) {
-  URL.revokeObjectURL(viewing); viewing = URL.createObjectURL(file);
+async function viewFile(path, file, device, src = '') { // src: where it streams from, instead of a file already here
+  URL.revokeObjectURL(viewing); viewing = src || URL.createObjectURL(file);
   const kind = file.type.split('/')[0]; const pdf = file.type === 'application/pdf'; const name = path.split('/').pop();
   let show;
   if (kind === 'image') {
@@ -1742,7 +1908,7 @@ async function viewFile(path, file, device) {
   $('viewName').textContent = name; $('viewWhere').textContent = `${deviceName(device)} · ${path.slice(0, -name.length - 1) || '/'} · ${size(file.size)}`;
   zoom.off(); if (kind === 'image') zoom.on(show);
   $('viewBody').classList.toggle('zoom', kind === 'image'); $('viewer').classList.toggle('pic', kind === 'image');
-  $('viewBody').replaceChildren(show); $('viewOpen').hidden = !pdf; $('viewOpen').href = $('viewSave').href = viewing; $('viewSave').download = name;
+  $('viewBody').replaceChildren(show); $('viewOpen').hidden = !pdf; $('viewOpen').href = viewing; $('viewSave').href = src ? `${src}&download=1` : viewing; $('viewSave').download = name;
   if (!$('viewer').open) $('viewer').showModal();
   $('viewBody').scrollTop = 0; $('viewClose').focus({ preventScroll: true });
 }
@@ -1759,6 +1925,7 @@ const zoom = (() => {
   };
   const to = (next, px, py) => { // keeps the point under (px, py) where it is
     next = Math.min(8, Math.max(1, next));
+    if (next > 1) stage.classList.add('in'); // the frame grows first, so the point is found where the picture then is
     const r = img.getBoundingClientRect(); const cx = r.left + r.width / 2; const cy = r.top + r.height / 2; // its centre on screen, as it is now
     x += (px - cx) * (1 - next / s); y += (py - cy) * (1 - next / s); s = next;
     if (s === 1) x = y = 0;
@@ -1968,7 +2135,7 @@ $('filesTop').onclick = async () => {
   const t = state.tabs.find((x) => x.id === active);
   if (t) showFiles(t.device, await tabFolder(t), t.id); else showFiles(homeDevice || state.devices[0]?.id, '~');
 };
-for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('viewer'), $('arts'), $('artView'), $('files')]) d.addEventListener('close', () => { const t = panes.get(active)?.term; if (!t || document.querySelector('dialog[open]')) return; if (touch) keyboard(t, false); else t.focus(); });
+for (const d of [$('menu'), $('editor'), $('adder'), $('devicer'), $('switcher'), $('settings'), $('installer'), $('viewer'), $('arts'), $('artView'), $('files')]) d.addEventListener('close', () => { const t = panes.get(active)?.term; if (!t || document.querySelector('dialog:modal')) return; if (touch) keyboard(t, false); else t.focus(); });
 
 // ---------- the keys a phone keyboard doesn't have, right above it
 const CURSOR = { Up: 'A', Down: 'B', Right: 'C', Left: 'D', End: 'F', Home: 'H' };

@@ -20,6 +20,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 button,input,select{font:inherit;color:inherit}
 html,body{overscroll-behavior:none} /* a swipe must not become the browser's Back or Reload */
 button{background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
+button,.btn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none} /* a held button is pressed, not selected as text */
 svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.5}
 :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #app{display:grid;height:100dvh;grid:"side bar" var(--bh) "side panes" 1fr "side status" var(--status,20px) "keys keys" auto / var(--sidew,232px) minmax(0,1fr)}
@@ -54,8 +55,8 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 @media (hover:hover){.item:hover{background:var(--raise)}}
 .item:focus-within{background:var(--raise)}
 .item[data-on]{color:var(--text)}
-/* The project whose tab is open: a dot at the right, no background. */
-.item[data-on]::before{content:"";position:absolute;right:-3px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--text)}
+/* The project whose tab is open: a dot at the left, no background. */
+.item[data-on]{position:relative}.item[data-on]::before{content:"";position:absolute;left:-4px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--text)}
 .item .go{display:flex;flex:1;align-items:center;min-width:0;height:100%;padding:0 8px 0 32px;text-align:left}
 .item .go .glyph{margin:0 9px 0 -24px}.item .go .glyph svg{width:15px;height:15px}
 /* Centred on their capital letters, like the tabs: a phone's own font may sit higher or lower. */
@@ -67,7 +68,7 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 .item .act svg{width:14px;height:14px}
 .item .cont{width:auto;padding:0 6px;font-size:12px;color:var(--accent)}
 /* The open tabs of the project under the mouse. */
-#beside{position:fixed;z-index:21;min-width:210px;max-width:min(340px,70vw);max-height:calc(100dvh - 12px);padding:5px;overflow-y:auto;background:var(--bar);border:1px solid var(--line);border-radius:10px}
+#beside{position:fixed;z-index:21;min-width:210px;max-width:min(340px,70vw);max-height:calc(100dvh - 12px);padding:5px;overflow-y:auto;background:var(--side);border:1px solid var(--line);border-left:0;border-radius:0 10px 10px 0} /* part of the sidebar: its colour, joined to its edge */
 #beside[hidden]{display:none}
 #ctx{position:fixed;z-index:22;min-width:210px;max-width:min(340px,80vw);max-height:calc(100dvh - 12px);padding:5px;overflow-y:auto;background:var(--bar);border:1px solid var(--line);border-radius:10px}
 #ctx[hidden]{display:none}
@@ -95,7 +96,7 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 /* The open tab has the page's colours the other way round, so no other tab looks like it, lit or not. */
 .tab[data-on]{--plain:var(--bg);--press:color-mix(in srgb,var(--bg) 18%,transparent);background:var(--open);color:var(--bg)}
 .tab[data-on] .pick{font-weight:600}
-.tab[data-on] .x,.tab[data-on] .glyph::before{color:var(--bg)}
+.tab[data-on] .x,.tab[data-on] .glyph::before{color:var(--bg)}.tab[data-on].child .pick::before{border-color:var(--bg)} /* the mark of a child tab, in the active tab's text colour */
 .tab[data-on] .glyph.tint{color:color-mix(in srgb,#000 calc(32% - var(--tint)),var(--c))}
 /* Pressed: the whole tab, with its close button, as one piece. */
 .tab:has(.pick:active)::after{content:"";position:absolute;inset:0;background:var(--press);pointer-events:none}
@@ -234,7 +235,7 @@ svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-wi
 #viewBody{max-height:calc(100dvh - 190px);overflow:auto;overscroll-behavior:contain;border-radius:8px;background:var(--bg)}
 #viewBody img{display:block;max-width:100%;max-height:calc(100dvh - 190px);margin:auto}
 #viewBody.zoom{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none;cursor:zoom-in}
-#viewBody.zoom img{transform-origin:50% 50%;flex:none}#viewBody.zoom.in{cursor:grab}#viewBody.zoom.in:active{cursor:grabbing}
+#viewBody.zoom img{transform-origin:50% 50%;flex:none}#viewer.pic{width:calc(100vw - 48px);max-width:none}#viewBody.zoom{height:calc(100dvh - 190px)}#viewBody.zoom img{max-width:100%;max-height:100%} /* a picture gets the whole window, to see it and zoom in it */#viewBody.zoom.in{cursor:grab}#viewBody.zoom.in:active{cursor:grabbing}
 #viewBody video{display:block;max-width:100%;max-height:calc(100dvh - 190px);margin:auto}#viewBody audio{display:block;width:100%}
 #viewBody pre{margin:0;padding:12px;font:13px/1.5 ui-monospace,"Cascadia Code","DejaVu Sans Mono",Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
 #viewBody p{margin:0;padding:20px 12px;color:var(--soft)}
@@ -245,6 +246,13 @@ a.btn:not([hidden]){display:inline-flex;align-items:center;justify-content:cente
 /* app.js keeps its height from shrinking while it is open; the space left goes above the buttons. */
 #menu>div{box-sizing:border-box;min-height:100%;display:flex;flex-direction:column}#menu #menuErr{flex:1 0 auto}
 #menu h3{margin:22px 0 10px}#menu h2+h3{margin-top:0}
+.openHead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 10px}.openHead h3{margin:0!important}
+.switch{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px 0 6px;border:1px solid var(--line);border-radius:15px;color:var(--soft);font-size:12px}
+.switch i{flex:none;position:relative;width:26px;height:16px;border-radius:8px;background:var(--line)}.switch i::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:var(--soft);transition:translate .15s}
+.switch[aria-checked=true] i::after{translate:10px 0;background:var(--ink)}
+#fullPerm[aria-checked=true]{border-color:var(--warn);color:var(--warn)}#fullPerm[aria-checked=true] i{background:var(--warn)}
+#linkOut{margin-top:18px;height:auto;min-height:40px;padding:6px 14px 6px 8px;font-size:14px;color:var(--text)}#linkOut[aria-checked=true]{border-color:var(--accent)}#linkOut[aria-checked=true] i{background:var(--accent)}
+.tab .full,.pane .head .full{flex:none;padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--warn) 22%,transparent);color:var(--warn);font-size:10px;font-weight:700;line-height:16px}
 /* One line each: the row scrolls sideways, and its + stays in view at the end. */
 #menu .chips{position:relative;flex-wrap:nowrap;gap:8px;margin:-3px;padding:3px;overflow-x:auto;overscroll-behavior:contain;scrollbar-width:none}
 #menu .chips button{flex:none;white-space:nowrap}
@@ -297,7 +305,7 @@ a.btn:not([hidden]){display:inline-flex;align-items:center;justify-content:cente
   #menu h2::before,#editor h2::before,#adder h2::before,#devicer h2::before,#switcher h2::before,#settings h2::before,#ask h2::before,#viewer h2::before,#arts h2::before{content:"";position:absolute;top:9px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--muted)}
   #viewer{min-width:0;max-height:92dvh}#viewer h2{margin-bottom:0}#viewBody,#viewBody img,#viewBody video{max-height:calc(92dvh - 200px)}
   #viewer.pic{height:100dvh;max-height:100dvh;margin:0;border-width:0;border-radius:0}#viewer.pic>div{display:flex;flex-direction:column;height:100%}
-  #viewer.pic #viewBody{flex:1;min-height:0;max-height:none}#viewer.pic #viewBody img{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
+  #viewer.pic #viewBody{flex:1;min-height:0;max-height:none}#viewer.pic{width:100%}#viewer.pic #viewBody.zoom{height:auto}#viewer.pic #viewBody img{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
   #folders button{min-height:44px}
   .project,#projects .project,#projects .newrow{min-height:56px}#projects .btn{min-height:40px}#menu .chips button{height:40px}.seg button{height:42px}.chips button{height:40px;padding:0 16px;border-radius:20px}
   #menu .foot .btn,#editor .foot .btn,#adder .foot .btn,#devicer .foot .btn,#switcher .foot .btn,#settings .foot .btn,#ask .foot .btn,#viewer .foot .btn,#arts .foot .btn{flex:1;margin:0;padding:0 8px;min-height:46px}
@@ -478,17 +486,28 @@ dialog[open]{animation:pop .12s ease-out}
   .fActs button{flex:1;flex-direction:column;gap:3px;height:54px;padding:4px 0;font-size:11px;justify-content:center}.fActs svg{width:20px;height:20px}
   #fMoving{flex-wrap:wrap}#fMoving>span{flex:1 1 100%;white-space:normal;padding:0 0 4px}#fMoving .btn{flex:1;min-height:46px}
 }
+#sideArts{flex:none;padding:4px 0 2px;border-top:1px solid var(--line)}
+#sideArtList{max-height:34vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+#sideArts.shut #sideArtList{display:none}
+#artsButton .fold{margin-left:auto}#sideArts.shut #artsButton .fold{transform:rotate(-90deg)}
+#sideArtList:empty::before{content:"None yet. Agents make them with Paddock's tools.";display:block;padding:4px 14px 6px 38px;color:var(--muted);font-size:12px}
 #artsButton{position:relative}#artsNew{position:absolute;left:24px;top:8px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
 #artList:empty::before{content:"No artifacts yet. Agents make them with Paddock's tools.";display:block;padding:12px 4px;color:var(--muted)}
-#artView{width:min(1200px,calc(100vw - 24px));height:min(900px,calc(100dvh - 24px));max-width:none;max-height:none;overflow:hidden}
+#artView{position:fixed;inset:52px 12px auto auto;z-index:30;margin:0;width:min(820px,calc(100vw - 24px));height:calc(100dvh - 76px);max-width:none;max-height:none;overflow:hidden}
+#artView .artHead{cursor:move}
 #artView>div{display:flex;flex-direction:column;height:100%;padding:0}
 .artHead{display:flex;align-items:center;gap:12px;padding:10px 12px 8px 16px}.artName{flex:1;min-width:0}
 #artView h2{margin:0;padding:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#artWhere{margin:2px 0 0;color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .artVer{display:flex;align-items:center;gap:2px;color:var(--soft);font-size:13px;white-space:nowrap}.artVer button{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;color:var(--soft)}
 .artVer button:disabled{opacity:.35;cursor:default}.artVer svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.600;stroke-linecap:round;stroke-linejoin:round}
+.pane.art .artFrame{position:absolute;inset:26px 0 0;width:100%;height:calc(100% - 26px);border:0;background:#fff}
+.pane.art .head .at{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.pane.art .head .ver{display:grid;place-items:center;width:22px;height:22px;border-radius:5px;color:var(--soft)}.pane.art .head .ver:disabled{opacity:.35}
+.pane.art .head .ver svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.600;stroke-linecap:round;stroke-linejoin:round}
+.pane.art .head .vn{color:var(--soft);white-space:nowrap}.pane.art .head a.browse{text-decoration:none}
 #artFrame{flex:1;min-height:0;width:100%;border:0;outline:0;border-top:1px solid var(--line);background:#fff}
-#artView .foot{margin:0;padding:10px 16px 14px;border-top:1px solid var(--line)}#artOpen{text-decoration:none}
-@media (max-width:700px),(pointer:coarse){#artView{width:100vw;height:100dvh;margin:0;border:0;border-radius:0}#artView .foot{padding-bottom:calc(14px + env(safe-area-inset-bottom))}#artView .foot .btn{flex:1;margin:0;min-height:46px;padding:0 8px}}
+#artView .foot{margin:0;padding:10px 16px 14px;border-top:1px solid var(--line)}#artOpen{display:inline-flex;align-items:center;justify-content:center;text-align:center;white-space:nowrap;text-decoration:none;color:inherit}#artOpen .short{display:none}
+@media (max-width:700px),(pointer:coarse){#artView{inset:0 0 auto 0;width:100vw;height:62dvh;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0}#artView .artHead{cursor:auto}#artView .foot{padding-bottom:calc(14px + env(safe-area-inset-bottom))}#artView .foot .btn{flex:1;margin:0;min-height:46px;padding:0 8px}#artOpen .long{display:none}#artOpen .short{display:inline}}
 /* The image editor (painter.js): the picture fills the window, the tools are below it. */
 #painter{width:min(1100px,calc(100vw - 24px));height:min(860px,calc(100dvh - 24px));max-height:none;overflow:hidden}
 #painter>div{display:flex;flex-direction:column;height:100%;padding:0}
@@ -514,7 +533,7 @@ dialog[open]{animation:pop .12s ease-out}
 </head>
 <body>
 <div id="app">
-  <nav id="side" aria-label="Projects"><header>Projects<button class="icon" id="newSide" aria-label="New project" title="New project"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></header><div id="tree"></div><div id="sideFoot"><button class="sideButton" id="artsButton" hidden><svg viewBox="0 0 16 16"><rect x="2.500" y="2.500" width="11" height="11" rx="2"/><path d="M2.500 6h11M6 6v7.500"/></svg>Artifacts<i id="artsNew" hidden></i></button><button class="sideButton" id="certButton" hidden><svg viewBox="0 0 16 16"><path d="M8 1.800l5 2v3.700c0 3.100-2.100 5.300-5 6.700-2.900-1.400-5-3.600-5-6.700V3.800z"/><path d="M5.800 8l1.600 1.600 2.900-3"/></svg>Install certificate</button><button class="sideButton" id="install" hidden><svg viewBox="0 0 16 16"><path d="M8 2.500v7.500M4.800 7L8 10.200 11.200 7M2.500 10.500v3h11v-3"/></svg>Install app</button><button class="sideButton" id="settingsButton"><svg viewBox="0 0 16 16"><path d="M2 4.500h6.500M12 4.500h2M2 11.500h2M7.500 11.500H14"/><circle cx="10.250" cy="4.500" r="1.750"/><circle cx="5.750" cy="11.500" r="1.750"/></svg>Settings</button><button class="sideButton" id="signOut"><svg viewBox="0 0 16 16"><path d="M6.500 2.500h-4v11h4M6.500 8h7M10.800 5.200L13.500 8l-2.700 2.800"/></svg>Sign out</button></div><div id="sideGrip" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" title="Drag to resize, double-click to reset" tabindex="0"></div></nav>
+  <nav id="side" aria-label="Projects"><header>Projects<button class="icon" id="newSide" aria-label="New project" title="New project"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button></header><div id="tree"></div><div id="sideArts"><button class="sideButton" id="artsButton" aria-expanded="true" aria-controls="sideArtList"><svg viewBox="0 0 16 16"><rect x="2.500" y="2.500" width="11" height="11" rx="2"/><path d="M2.500 6h11M6 6v7.500"/></svg>Artifacts<i id="artsNew" hidden></i><svg class="fold" viewBox="0 0 16 16"><path d="M4.500 6.500L8 10l3.500-3.500"/></svg></button><div id="sideArtList"></div></div><div id="sideFoot"><button class="sideButton" id="certButton" hidden><svg viewBox="0 0 16 16"><path d="M8 1.800l5 2v3.700c0 3.100-2.100 5.300-5 6.700-2.900-1.400-5-3.600-5-6.700V3.800z"/><path d="M5.800 8l1.600 1.600 2.900-3"/></svg>Install certificate</button><button class="sideButton" id="install" hidden><svg viewBox="0 0 16 16"><path d="M8 2.500v7.500M4.800 7L8 10.200 11.200 7M2.500 10.500v3h11v-3"/></svg>Install app</button><button class="sideButton" id="settingsButton"><svg viewBox="0 0 16 16"><path d="M2 4.500h6.500M12 4.500h2M2 11.500h2M7.500 11.500H14"/><circle cx="10.250" cy="4.500" r="1.750"/><circle cx="5.750" cy="11.500" r="1.750"/></svg>Settings</button><button class="sideButton" id="signOut"><svg viewBox="0 0 16 16"><path d="M6.500 2.500h-4v11h4M6.500 8h7M10.800 5.200L13.500 8l-2.700 2.800"/></svg>Sign out</button></div><div id="sideGrip" role="separator" aria-orientation="vertical" aria-label="Resize the sidebar" title="Drag to resize, double-click to reset" tabindex="0"></div></nav>
   <div id="bar"><button class="icon" id="toggle" aria-label="Show or hide projects" title="Show or hide projects"><svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.5 3v10"/></svg></button><div id="tabs"></div><button id="all" aria-haspopup="dialog"><b></b></button><button class="icon" id="add" aria-label="New tab" title="New tab"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button><button class="icon" id="filesTop" aria-label="Files in this tab's folder" title="Files in this tab's folder"><svg viewBox="0 0 16 16"><path d="M2 4.500A1.500 1.500 0 0 1 3.500 3h2.800l1.400 1.600h4.800A1.500 1.500 0 0 1 14 6.100v5.400a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 2 11.500z"/></svg></button><button class="icon" id="popAll"><svg viewBox="0 0 16 16"><rect x="2" y="2.500" width="7.500" height="6" rx="1"/><path d="M12 5.500h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H6.500a1 1 0 0 1-1-1V11"/></svg></button><button class="icon" id="pop" aria-label="Open this tab in its own window" title="Open this tab in its own window" hidden><svg viewBox="0 0 16 16"><path d="M7 3.500H3.500v9h9V9M9.500 3h3.500v3.500M13 3L7.500 8.500"/></svg></button></div>
   <div id="beside" role="group" hidden></div>
   <div id="ctx" role="menu" hidden></div>
@@ -531,7 +550,7 @@ dialog[open]{animation:pop .12s ease-out}
   <input id="find" type="text" placeholder="Search projects" aria-label="Search projects" autocomplete="off" autocapitalize="off" spellcheck="false">
   <div class="chips" id="places"></div>
   <p class="info" id="placeNote"><span class="mono"></span><button class="edit" id="editPlace">Edit</button></p>
-  <h3>Open</h3>
+  <div class="openHead"><h3>Open</h3><button type="button" id="fullPerm" class="switch" role="switch" aria-checked="false" title="Start the agent with its flag for no permission questions (Claude, Codex, Gemini, opencode, Antigravity)"><i></i>Full permissions</button></div>
   <div id="projects"></div>
   <p class="err" id="menuErr" role="alert"></p>
   <div class="row foot"><button class="btn left" id="cancelMenu">Cancel</button><span id="menuKeys"><span><kbd>←</kbd><kbd>→</kbd> project</span><span><kbd>↑</kbd><kbd>↓</kbd> app</span><span><kbd>Enter</kbd> open</span><span id="keyC"><kbd>C</kbd> continue</span></span></div>
@@ -539,6 +558,7 @@ dialog[open]{animation:pop .12s ease-out}
 <dialog id="settings"><div>
   <h2 tabindex="-1" autofocus style="outline:none">Settings</h2>
   <div id="themes"></div>
+  <button type="button" id="linkOut" class="switch" role="switch" aria-checked="false" hidden><i></i>Open links in my browser</button>
   <div class="row foot"><button class="btn main" id="settingsClose">Done</button></div>
 </div></dialog>
 <dialog id="installer"><div>
@@ -597,7 +617,7 @@ dialog[open]{animation:pop .12s ease-out}
   <div class="artHead"><div class="artName"><h2 id="artTitle"></h2><p id="artWhere"></p></div>
     <div class="artVer"><button type="button" id="artPrev" aria-label="Older version" title="Older version"><svg viewBox="0 0 16 16"><path d="M10 3.500L5.500 8l4.500 4.500"/></svg></button><span id="artVersion"></span><button type="button" id="artNext" aria-label="Newer version" title="Newer version"><svg viewBox="0 0 16 16"><path d="M6 3.500L10.500 8 6 12.500"/></svg></button></div></div>
   <iframe id="artFrame" title="Artifact" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" referrerpolicy="no-referrer"></iframe>
-  <div class="row foot"><button class="btn left" id="artDelete">Delete</button><a class="btn" id="artOpen" target="_blank" rel="noopener">Open in new window</a><button class="btn main" id="artClose">Close</button></div>
+  <div class="row foot"><button class="btn left" id="artDelete">Delete</button><a class="btn" id="artOpen" target="_blank" rel="noopener"><span class="long">Open in new window</span><span class="short">New window</span></a><button class="btn main" id="artClose">Close</button></div>
 </div></dialog>
 <dialog id="files" aria-labelledby="fTitle"><div>
   <div class="fHead"><h2 id="fTitle">Files <span id="fDevice"></span></h2>
