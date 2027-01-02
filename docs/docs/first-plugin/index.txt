@@ -29,7 +29,7 @@ Save it as `~/paddock-plugins/waiting/waiting.js`.
 1. In Paddock, open **Settings**, **General**, **Paddock**, **Plugins**.
 2. Under **Your own**, type `~/paddock-plugins/waiting/waiting.js`. That is a path on the device of the tab in front.
 3. Press **Add**. Paddock shows what it asks for: **None**. Press **Add plugin**.
-4. Press `Ctrl+P` and type `hello`. Press the command, and “Waiting: Hello” comes up.
+4. Press `Ctrl+Win+P` and type `hello`. Press the command, and “Waiting: Hello” comes up.
 
 ## 3. Ask for what it needs
 To know which agents wait, the plugin has to see your tabs. That is the permission `tabs`. Put the whole plugin in place of the first one:

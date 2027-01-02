@@ -18,7 +18,7 @@ start();
 ## All calls
 | Call | Needs | What it does |
 |---|---|---|
-| [`command`](#command) | nothing | A command in `Ctrl+P` |
+| [`command`](#command) | nothing | A command in `Ctrl+Win+P` |
 | [`status`](#status) | nothing | Text or a button in the status bar |
 | [`tabAction`](#tabaction) | `tabs` or `tabs:own` | A line in a tab’s menu |
 | [`panel.open`, `panel.close`](#panel) | nothing | The plugin’s own page, at the right |
@@ -60,7 +60,7 @@ Paddock refuses a header with a name it doesn’t know, and a file of more than 
 ## What others see of it
 
 ### command
-`paddock.command({ id, title, hint, run })` puts a command in `Ctrl+P`. It is also found on a phone.
+`paddock.command({ id, title, hint, run })` puts a command in `Ctrl+Win+P`. It is also found on a phone.
 
 | Name | What it is |
 |---|---|

@@ -44,20 +44,23 @@ Sessions run in tmux on the device. They go on when you close the browser, chang
 - Paste a picture with `Ctrl+V`, or drop files on the terminal. Paddock saves them on that device and types the path.
 
 ## Keys
-These work in the installed app. In a browser window, the browser keeps some of them for itself. On a Mac, `Cmd` works like `Ctrl`, except for `Ctrl+Tab`.
+These work in the installed app. In a browser window, the browser keeps some of them for itself. `Win` is the key with the Windows logo, and `Cmd` on a Mac, where in the app `Cmd+W` and the others also work without `Ctrl`. `Ctrl` with a letter alone goes to the program in the terminal: `Ctrl+W` deletes a word there.
 
 | Keys | What they do |
 |---|---|
 | `Ctrl+Tab`, `Ctrl+Shift+Tab` | The next tab, the one before |
-| `Ctrl+T` | New tab |
-| `Ctrl+W` | Close the tab, or the window open over it |
+| `Ctrl+Win+T`, `Ctrl+Win+N` | New tab |
+| `Ctrl+Win+W` | Close the tab, or the window open over it |
 | `Ctrl+Shift+T` | Open the tab you closed last again |
-| `Ctrl+P` | Find a tab |
-| `Ctrl+B` | Open or close the sidebar |
+| `Ctrl+Win+P` | Find a tab |
+| `Ctrl+Win+Y` | Put each project's tabs together |
+| `Ctrl+Shift+S` | Open or close the sidebar |
+| `Ctrl+Win+B`, `Ctrl+Shift+B` | Open or close the panel at the right |
+| `Ctrl+Win+E`, `Ctrl+Shift+E` | The tab in a window of its own, all tabs as windows; again for back |
 | `Ctrl+Shift+F` | Find in the terminal |
 | `Ctrl+Shift+O` | Explore Files |
 | `Ctrl+,` | Settings |
-| `Ctrl+/` | All the shortcuts |
+| `Ctrl+Win+/` | All the shortcuts |
 
 ## Make it look as you like
 **Settings**, **Look** has the theme, font, wallpaper and effects. Paddock brings 50 themes: 32 dark ones and 18 light ones. More are on the Hub: [how to install them](../install/).
@@ -612,7 +615,7 @@ Save it as `~/paddock-plugins/waiting/waiting.js`.
 1. In Paddock, open **Settings**, **General**, **Paddock**, **Plugins**.
 2. Under **Your own**, type `~/paddock-plugins/waiting/waiting.js`. That is a path on the device of the tab in front.
 3. Press **Add**. Paddock shows what it asks for: **None**. Press **Add plugin**.
-4. Press `Ctrl+P` and type `hello`. Press the command, and “Waiting: Hello” comes up.
+4. Press `Ctrl+Win+P` and type `hello`. Press the command, and “Waiting: Hello” comes up.
 
 ## 3. Ask for what it needs
 To know which agents wait, the plugin has to see your tabs. That is the permission `tabs`. Put the whole plugin in place of the first one:
@@ -1289,7 +1292,7 @@ A plugin runs in a closed-off page inside Paddock. What goes beyond its own pane
 
 ## Without any permission
 - a panel of its own in the right sidebar: [`paddock.panel`](../api/#panel)
-- commands in `Ctrl+P`: [`paddock.command`](../api/#command)
+- commands in `Ctrl+Win+P`: [`paddock.command`](../api/#command)
 - text and buttons in the status bar: [`paddock.status`](../api/#status)
 - a short message at the bottom: [`paddock.toast`](../api/#toast)
 - keeping data on Paddock’s server: [`paddock.store`](../api/#store)
@@ -1409,7 +1412,7 @@ start();
 ## All calls
 | Call | Needs | What it does |
 |---|---|---|
-| [`command`](#command) | nothing | A command in `Ctrl+P` |
+| [`command`](#command) | nothing | A command in `Ctrl+Win+P` |
 | [`status`](#status) | nothing | Text or a button in the status bar |
 | [`tabAction`](#tabaction) | `tabs` or `tabs:own` | A line in a tab’s menu |
 | [`panel.open`, `panel.close`](#panel) | nothing | The plugin’s own page, at the right |
@@ -1451,7 +1454,7 @@ Paddock refuses a header with a name it doesn’t know, and a file of more than 
 ## What others see of it
 
 ### command
-`paddock.command({ id, title, hint, run })` puts a command in `Ctrl+P`. It is also found on a phone.
+`paddock.command({ id, title, hint, run })` puts a command in `Ctrl+Win+P`. It is also found on a phone.
 
 | Name | What it is |
 |---|---|
@@ -1961,7 +1964,7 @@ It begins with this comment, in valid JSON:
 The code runs in a sandboxed page of its own. It can't reach Paddock's page, cookies, `localStorage` or the home network. `document.body` is the plugin's panel, a tab in Paddock's right sidebar: put its interface there. Everything goes through `paddock`:
 
 ```js
-// A command: in the sidebar under Plugins, and found when searching Open tabs (Ctrl+P). It also works on a phone.
+// A command: in the sidebar under Plugins, and found when searching Open tabs (Ctrl+Win+P). It also works on a phone.
 paddock.command({ id: 'hi', title: 'Say hello', hint: 'Shown beside it', run: () => paddock.toast('Hello') });
 
 // Text in the status bar, on computers. `run` makes it a button. set() changes it, remove() takes it away; the others return the same.

@@ -44,20 +44,23 @@ Sessions run in tmux on the device. They go on when you close the browser, chang
 - Paste a picture with `Ctrl+V`, or drop files on the terminal. Paddock saves them on that device and types the path.
 
 ## Keys
-These work in the installed app. In a browser window, the browser keeps some of them for itself. On a Mac, `Cmd` works like `Ctrl`, except for `Ctrl+Tab`.
+These work in the installed app. In a browser window, the browser keeps some of them for itself. `Win` is the key with the Windows logo, and `Cmd` on a Mac, where in the app `Cmd+W` and the others also work without `Ctrl`. `Ctrl` with a letter alone goes to the program in the terminal: `Ctrl+W` deletes a word there.
 
 | Keys | What they do |
 |---|---|
 | `Ctrl+Tab`, `Ctrl+Shift+Tab` | The next tab, the one before |
-| `Ctrl+T` | New tab |
-| `Ctrl+W` | Close the tab, or the window open over it |
+| `Ctrl+Win+T`, `Ctrl+Win+N` | New tab |
+| `Ctrl+Win+W` | Close the tab, or the window open over it |
 | `Ctrl+Shift+T` | Open the tab you closed last again |
-| `Ctrl+P` | Find a tab |
-| `Ctrl+B` | Open or close the sidebar |
+| `Ctrl+Win+P` | Find a tab |
+| `Ctrl+Win+Y` | Put each project's tabs together |
+| `Ctrl+Shift+S` | Open or close the sidebar |
+| `Ctrl+Win+B`, `Ctrl+Shift+B` | Open or close the panel at the right |
+| `Ctrl+Win+E`, `Ctrl+Shift+E` | The tab in a window of its own, all tabs as windows; again for back |
 | `Ctrl+Shift+F` | Find in the terminal |
 | `Ctrl+Shift+O` | Explore Files |
 | `Ctrl+,` | Settings |
-| `Ctrl+/` | All the shortcuts |
+| `Ctrl+Win+/` | All the shortcuts |
 
 ## Make it look as you like
 **Settings**, **Look** has the theme, font, wallpaper and effects. Paddock brings 50 themes: 32 dark ones and 18 light ones. More are on the Hub: [how to install them](../install/).

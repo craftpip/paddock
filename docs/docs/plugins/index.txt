@@ -42,7 +42,7 @@ It begins with this comment, in valid JSON:
 The code runs in a sandboxed page of its own. It can't reach Paddock's page, cookies, `localStorage` or the home network. `document.body` is the plugin's panel, a tab in Paddock's right sidebar: put its interface there. Everything goes through `paddock`:
 
 ```js
-// A command: in the sidebar under Plugins, and found when searching Open tabs (Ctrl+P). It also works on a phone.
+// A command: in the sidebar under Plugins, and found when searching Open tabs (Ctrl+Win+P). It also works on a phone.
 paddock.command({ id: 'hi', title: 'Say hello', hint: 'Shown beside it', run: () => paddock.toast('Hello') });
 
 // Text in the status bar, on computers. `run` makes it a button. set() changes it, remove() takes it away; the others return the same.
