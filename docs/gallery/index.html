@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Paddock gallery: themes, effects, plugins and wallpapers</title>
+<meta name="description" content="Every theme, terminal effect, plugin and wallpaper of Paddock in one place. All free.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#202124" media="(prefers-color-scheme:dark)">
+<meta property="og:title" content="Paddock gallery"><meta property="og:description" content="Themes, terminal effects, plugins and wallpapers for Paddock.">
+<meta property="og:image" content="https://paddock.prrr.in/img/og.png"><meta property="og:url" content="https://paddock.prrr.in/gallery/"><meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../img/icon.png">
+<link rel="preload" href="../font/google-sans-flex.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="../font/roboto.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../css/site.css">
+<link rel="stylesheet" href="fx.css">
+<link rel="stylesheet" href="gallery.css">
+<script src="../js/shade.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar" id="bar"><button type="button" class="ic needsJs" id="menu" aria-label="Menu" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><a class="name" href="../"><img src="../img/icon.png" width="28" height="28" alt="">Paddock</a><nav class="links" aria-label="Main"><a href="../hub/">Hub</a><a href="../hub/themes/">Themes</a><a href="../hub/bubbles/">Bubbles</a><a href="../hub/effects/">Effects</a><a href="../hub/plugins/">Plugins</a><a href="../hub/make/">Make</a><a href="../hub/docs/">Docs</a><a href="../hub/publish/">Publish</a></nav><a class="find0" id="finder" href="../hub/#search" aria-label="Search the Hub and its docs" aria-keyshortcuts="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.300 15.300L20.500 20.500"/></svg><span>Search</span><kbd>/</kbd></a><button type="button" class="ic needsJs" id="shade" aria-label="Dark or light"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a8.500 8.500 0 1 0 0 17z"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17" class="line"/></svg></button></header>
+<dialog class="sheet" id="sheet" aria-label="Menu"><div class="sheetTop"><button type="button" class="ic" id="sheetClose" aria-label="Close the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>Menu</div><nav class="links" aria-label="Menu"><a href="../hub/">Hub</a><a href="../hub/themes/">Themes</a><a href="../hub/bubbles/">Bubbles</a><a href="../hub/effects/">Effects</a><a href="../hub/plugins/">Plugins</a><a href="../hub/make/">Make</a><a href="../hub/docs/">Docs</a><a href="../hub/publish/">Publish</a><a href="../#install">Install</a></nav></dialog>
+<main id="main" tabindex="-1">
+<div class="top"><div class="in">
+  <h1>Gallery</h1>
+  <p class="lead">Every theme, terminal effect, plugin and wallpaper that comes with the next version of Paddock, to look at before you pick one. All of it is free.</p>
+  <ul class="jump" aria-label="On this page"><li><a href="#themes"><b id="nThemes"></b>Themes</a></li><li><a href="#effects"><b id="nEffects"></b>Effects</a></li><li><a href="#plugins"><b id="nPlugins"></b>Plugins</a></li><li><a href="#wallpapers"><b id="nWalls"></b>Wallpapers</a></li><li><a href="#credits">Credits</a></li></ul>
+</div></div>
+<noscript><p class="in" style="padding:40px 0">This page draws its themes and effects with JavaScript. Without it, see <a href="https://github.com/craftpip/paddock">the code on GitHub</a>.</p></noscript>
+
+<section id="themes"><div class="in">
+  <h2>Themes</h2>
+  <p class="lead">A theme colours the whole page and the terminal. Press one to see it large and copy its colours. In Paddock they are in Settings, under Look.</p>
+  <div class="tools">
+    <input type="search" id="q" placeholder="Search themes" aria-label="Search themes" autocomplete="off" spellcheck="false">
+    <div class="seg" role="group" aria-label="Show"><button type="button" data-kind="" aria-pressed="true">All</button><button type="button" data-kind="dark" aria-pressed="false">Dark</button><button type="button" data-kind="light" aria-pressed="false">Light</button></div>
+    <span id="found" role="status"></span>
+  </div>
+  <div id="groups"></div>
+  <p id="none" hidden>No theme has that name.</p>
+</div></section>
+
+<section id="effects" class="alt"><div class="in">
+  <h2>Effects</h2>
+  <p class="lead">Laid over the terminal, and fitted to the letters of your font. They are off unless you pick one, in Settings under Effects. What you see here is drawn by the same code as in Paddock.</p>
+  <div class="tools still">
+    <label>Theme <select id="fxTheme"></select></label>
+    <label>Strength <input type="range" id="fxPower" min="20" max="150" step="5" value="100"> <output id="fxPowerValue" for="fxPower">100</output></label>
+  </div>
+  <p id="calmNote" class="hint" hidden>Your device asks for less movement, so falling letters and confetti stay away, as they do in Paddock.</p>
+  <div id="fxGrid" class="fxGrid"></div>
+</div></section>
+
+<section id="plugins"><div class="in">
+  <h2>Plugins</h2>
+  <p class="lead">A plugin is one JavaScript file. It runs in a sandboxed page of its own and can do only what you agreed to when you added it. These three come with Paddock.</p>
+  <div id="plugGrid" class="plugGrid"></div>
+  <div class="how">
+    <div><h3>Add one to Paddock</h3>
+    <ol>
+      <li>Open <b>Settings</b>, <b>General</b>, <b>Plugins</b>.</li>
+      <li>The three above are listed there under <b>To begin with</b>: press <b>Add</b>. For any other one, choose its file, or give its path on the device of the tab in front.</li>
+      <li>Paddock shows what the plugin asks for. It is added only if you agree.</li>
+    </ol></div>
+    <div><h3>Write your own</h3>
+    <p>The <a href="../hub/docs/plugins/">docs</a> say everything a plugin can do. You can hand them to a coding agent and ask for the plugin you want.</p></div>
+  </div>
+</div></section>
+
+<section id="wallpapers" class="alt"><div class="in">
+  <h2>Wallpapers</h2>
+  <p class="lead">Pictures behind the terminal, with the theme's own colour over them so the text stays readable. Paddock downloads one when you pick it, in Settings under Wallpaper. Press one to see it whole.</p>
+  <div id="wallGrid" class="wallGrid"></div>
+</div></section>
+
+<section id="credits"><div class="in">
+  <h2>Credits</h2>
+  <p class="lead" id="creditLead"></p>
+  <ul id="creditList" class="credits"></ul>
+  <p class="hint" id="ownLine"></p>
+</div></section>
+</main>
+<footer><div class="in foot"><div><p>Paddock</p><a href="../#install">Install it</a><a href="./" aria-current="page">Gallery</a><a href="https://github.com/craftpip/paddock">Paddock on GitHub</a></div><div><p>The Hub</p><a href="../hub/themes/">Themes</a><a href="../hub/bubbles/">Bubbles</a><a href="../hub/effects/">Effects</a><a href="../hub/plugins/">Plugins</a><a href="../hub/make/">Make</a><a href="../hub/publish/">Publish</a></div><div><p>Help</p><a href="../hub/docs/">Docs</a><a href="../hub/docs/safe/">Running it safely</a><a href="../hub/docs/troubleshooting/">Troubleshooting</a><a href="https://github.com/craftpip/paddock#readme">README</a></div></div><div class="in footEnd">Free and open source, MIT licence. <a href="https://github.com/craftpip/paddock/blob/main/docs/extras/README.md">Add a theme or wallpaper</a></div></footer>
+
+<dialog id="big" aria-labelledby="bigName">
+  <div class="dHead"><div><h2 id="bigName"></h2><p id="bigMeta"></p></div>
+    <button type="button" class="btn" id="bigPrev" aria-label="The theme before">←</button><button type="button" class="btn" id="bigNext" aria-label="The next theme">→</button><button type="button" class="btn" id="bigClose" autofocus>Close</button></div>
+  <div class="dBody">
+    <div id="bigLook"></div>
+    <div class="cols">
+      <p id="bigFrom" class="from"></p>
+      <h3>Page</h3><div id="bigPage" class="sws"></div>
+      <h3>Terminal</h3><div id="bigTerm" class="sws"></div>
+      <div class="acts"><button type="button" class="btn" id="copyJson">Copy all as JSON</button><button type="button" class="btn" id="copyCss">Copy as CSS variables</button></div>
+    </div>
+  </div>
+</dialog>
+<dialog id="pic" aria-labelledby="picName">
+  <div class="dHead"><div><h2 id="picName"></h2><p id="picMeta"></p></div><button type="button" class="btn" id="picClose" autofocus>Close</button></div>
+  <div id="picBody" class="picBody"></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="../js/bar.js"></script>
+<script src="data.js"></script>
+<script src="fx.js"></script>
+<script src="gallery.js"></script>
+</body>
+</html>
