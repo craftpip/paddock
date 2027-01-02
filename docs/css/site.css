@@ -19,6 +19,9 @@ img{display:block;max-width:100%;height:auto}a{color:var(--g-link);text-decorati
 h1,h2,h3{margin:0;font-family:var(--head);font-weight:400;text-wrap:balance}h1{font-size:32px;line-height:40px}h2{font-size:24px;line-height:32px}h3{font-size:20px;line-height:28px}p{margin:0;max-width:680px;text-wrap:pretty}code,pre{font-family:var(--mono);font-variant-ligatures:none}strong,b{font-weight:700}
 .lead{color:var(--g-soft)}.note{color:var(--g-soft);font-size:14px;line-height:20px}
 
+/* a part that is always dark */
+.night{--g-bg:#0d131b;--g-side:#151f2a;--g-raise:#1e2b39;--g-line:#33465a;--g-text:#f1f5f9;--g-soft:#b3c2ce;--g-link:#f2a27c;--g-on:#1e2b39;--g-onText:#f1f5f9;--g-main:#f2a27c;--g-mainOver:#f7b899;--g-ink:#1b120d;--g-code:#dde6ee}
+
 /* the bar: the same on every page of both sites: 48 px and a line. What is in it never makes it higher */
 .bar{position:sticky;top:0;z-index:30;display:flex;align-items:center;height:49px;padding:0 var(--edge);border-bottom:1px solid var(--g-line);background:var(--g-bg);white-space:nowrap}.bar>*{flex:none}
 .bar .name{display:flex;align-items:center;gap:8px;height:48px;margin-right:20px;color:var(--g-text);font:400 22px/32px var(--head);text-decoration:none}.bar .name img{flex:none;width:28px;height:28px;max-width:none}

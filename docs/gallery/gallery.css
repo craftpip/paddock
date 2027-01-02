@@ -5,7 +5,7 @@
 :root{--ink:#0b111a;--mono:"Geist Mono",ui-monospace,Menlo,Consolas,monospace;--g-veil:#20212499}
 main{padding:0}h1,h2{font-weight:600}h1{font-size:56px;line-height:60px;letter-spacing:-.8px}h2{font-size:40px;line-height:44px;letter-spacing:-.4px}h3{margin:0 0 6px;font-weight:500}
 @media (max-width:699px){h1{font-size:40px;line-height:44px}h2{font-size:32px;line-height:36px}}
-.top{padding:64px 0 0}
+.top{padding:72px 0 48px;background:var(--g-bg);color:var(--g-text)}.top h1{font-size:96px;line-height:96px;letter-spacing:-2.8px}.top .lead{max-width:640px;font:500 21px/30px var(--head)}@media (max-width:699px){.top{padding:36px 0 32px}.top h1{font-size:52px;line-height:54px;letter-spacing:-1.4px}.top .lead{font-size:18px;line-height:26px}}
 .jump{display:flex;flex-wrap:wrap;gap:8px;margin:32px 0 0;padding:0;list-style:none}
 .jump a{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 16px;border:1px solid var(--g-line);border-radius:18px;color:var(--g-text);font:500 14px/20px var(--head);text-decoration:none}.jump a:hover{background:var(--g-raise)}
 .jump b{color:var(--g-soft);font-weight:500;font-variant-numeric:tabular-nums}.jump b:empty{display:none}
