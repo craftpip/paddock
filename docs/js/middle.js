@@ -1,0 +1,2 @@
+// A row of buttons that is one scrolling line on a phone: what is chosen moves to its middle. Only the row scrolls, never the page.
+export const middle = (row, b, moves) => { if (!b || row.scrollWidth <= row.clientWidth) return; const r = row.getBoundingClientRect(), x = b.getBoundingClientRect(); row.scrollTo({ left: row.scrollLeft + x.left + x.width / 2 - r.left - r.width / 2, behavior: moves && !matchMedia('(prefers-reduced-motion:reduce)').matches ? 'smooth' : 'instant' }); };

@@ -1,17 +1,19 @@
 // The first page: themes that change the shown Paddock, the live bubble, a few things from the Hub, the copy button, and pictures that rise.
-import { MIDNIGHT } from './draw.js'; import { bubbleCanvas } from './bubbles.js'; import LOOKS from './looks.js'; import { hub } from './page.js'; import { card } from './cards.js';
+import { MIDNIGHT } from './draw.js'; import { bubbleCanvas } from './bubbles.js'; import LOOKS from './looks.js'; import { hub } from './page.js'; import { card } from './cards.js'; import { middle } from './middle.js';
 const $ = (id) => document.getElementById(id);
-const press = (box, b) => { for (const x of box.children) x.ariaPressed = String(x === b); };
+const press = (box, b) => { for (const x of box.children) x.ariaPressed = String(x === b); middle(box, b, true); };
 const choose = (id, key, done) => { $(id).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; press($(id), b); done(b.dataset[key], b); }; };
 
 // ---------- themes: the pictures come first, then the colours around them, so that all change together
 const part = $('themes'); let want = 'strawmilk', now = 'strawmilk';
 choose('picks', 'theme', async (t, b) => {
-  want = t; b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const other = (e) => { for (const n of e.querySelectorAll('source,img')) for (const k of ['srcset', 'src']) if (n.hasAttribute(k)) n.setAttribute(k, n.getAttribute(k).replaceAll(`-${now}-`, `-${t}-`).replace(/\?v=\w+/g, '')); return e; };
+  want = t; const other = (e) => { for (const n of e.querySelectorAll('source,img')) for (const k of ['srcset', 'src']) if (n.hasAttribute(k)) n.setAttribute(k, n.getAttribute(k).replaceAll(`-${now}-`, `-${t}-`).replace(/\?v=\w+/g, '')); return e; };
   const box = $('wearPc').closest('picture'), ph = $('wearPh'), next = other(box.cloneNode(true)), phone = other(ph.parentNode.cloneNode(true)).firstElementChild, img = next.querySelector('img'); for (const i of [img, phone]) i.loading = 'eager'; img.alt = `Paddock in the theme ${b.textContent}`;
   await Promise.race([Promise.allSettled([img.decode(), ...(ph.offsetParent ? [phone.decode()] : [])]), new Promise((r) => setTimeout(r, 8000))]); if (want !== t) return;
   box.replaceWith(next); ph.replaceWith(phone); part.dataset.theme = t; now = t;
 });
+
+const rows = () => { for (const row of document.querySelectorAll('.picks')) middle(row, row.querySelector('[aria-pressed=true]')); }; rows(); document.fonts?.ready.then(rows); // the chosen one, as the page opens
 
 // ---------- the bubble: follows a pointer over it, and a phone that is tilted
 {
