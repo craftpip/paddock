@@ -1,5 +1,5 @@
 // Adds every example of the docs to a real Paddock, and runs them there. In Paddock's folder, so that it has a Paddock of its own that is gone afterwards:
-//   node scripts/own.js node <this folder>/tools/try-examples.js
+//   node scripts/own.js node site/try-examples.js
 import assert from 'node:assert/strict'; import { execFileSync, spawn } from 'node:child_process'; import { existsSync, statSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path'; import { browser } from './chrome.js'; import { pages } from './docs.js';
 assert.ok(process.env.PADDOCK_RUN && process.env.PADDOCK_TMUX, 'Run it with node scripts/own.js in Paddock’s folder: never in the user’s own Paddock.');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const until = async (f, what, n = 200) => { while (n--) { if (await f()) return; await sleep(100); } assert.fail(`timed out: ${what}`); };

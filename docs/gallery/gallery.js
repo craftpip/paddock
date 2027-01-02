@@ -164,7 +164,7 @@
   }
   $('picClose').onclick = () => $('pic').close();
   $('wallGrid').append(...G.wallpapers.map((w) => el('button', { type: 'button', className: 'wall', onclick: () => openWall(w) },
-    el('img', { loading: 'lazy', width: 320, height: 320, alt: '', src: `${EXTRAS}thumbs/${w.id}.webp` }), el('b', { textContent: w.name }), el('span', { textContent: `By ${w.by} · ${w.license}${w.files.length > 1 ? ` · ${w.files.length} pictures` : ''}` }))));
+    el('img', { loading: 'lazy', width: 760, height: 760, alt: '', src: `${EXTRAS}../img/wall/${w.id}.webp` }), el('b', { textContent: w.name }), el('span', { textContent: `By ${w.by} · ${w.license}${w.files.length > 1 ? ` · ${w.files.length} pictures` : ''}` }))));
 
   // ---------- credits: whose work the themes are
   const origins = new Map(); for (const t of themes) if (t.from) { if (!origins.has(t.from.url)) origins.set(t.from.url, { ...t.from, here: [], notes: new Set() }); const o = origins.get(t.from.url); o.here.push(t); if (t.from.note) o.notes.add(t.from.note); }

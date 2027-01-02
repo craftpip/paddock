@@ -12,6 +12,8 @@ The Hub's listing and items are in paddock-hub, and the website reads them from 
 ```sh
 node site/build.js
 node site/try-pages.js     # every page at five sizes, the links, the search, the Hub
+node site/sharp.js         # has every picture enough pixels for where it is shown, up to 3x?
+node site/readable.js      # are the letters in every picture of the program 11 px or more?
 node site/try.js           # the makers
 node site/try-publish.js   # publishing, with a stand-in for the sign-in program
 node site/facts.js         # do the docs still say what Paddock does?

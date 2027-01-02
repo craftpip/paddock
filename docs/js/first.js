@@ -1,16 +1,16 @@
 // The first page: themes that change the shown Paddock, the live bubble, a few things from the Hub, the copy button, and pictures that rise.
-import { MIDNIGHT } from './draw.js'; import { bubbleCanvas } from './bubbles.js'; import LOOKS from './looks.js'; import { el, fileOf, hub, pageOf, pictureOf } from './page.js';
+import { MIDNIGHT } from './draw.js'; import { bubbleCanvas } from './bubbles.js'; import LOOKS from './looks.js'; import { hub } from './page.js'; import { card } from './cards.js';
 const $ = (id) => document.getElementById(id);
 const press = (box, b) => { for (const x of box.children) x.ariaPressed = String(x === b); };
 const choose = (id, key, done) => { $(id).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; press($(id), b); done(b.dataset[key], b); }; };
 
-// ---------- themes: the pictures come first, then the colours around them, so that both change together
-const pc = $('wearPc'), ph = $('wearPh'), part = $('themes'); const src = pc.getAttribute('src'), set = pc.getAttribute('srcset'), phone = ph.getAttribute('src'); let want = 'strawmilk';
-const other = (s, t) => s.replaceAll('strawmilk', t).replace(/\?v=\w+/g, '');
+// ---------- themes: the pictures come first, then the colours around them, so that all change together
+const part = $('themes'); let want = 'strawmilk', now = 'strawmilk';
 choose('picks', 'theme', async (t, b) => {
-  want = t; const big = new Image(), small = new Image(); big.sizes = pc.sizes; big.srcset = other(set, t); big.src = other(src, t); small.src = other(phone, t); b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  await Promise.allSettled([big.decode(), small.decode()]); if (want !== t) return;
-  pc.srcset = big.srcset; pc.src = big.src; ph.src = small.src; part.dataset.theme = t; pc.alt = `Two agents side by side in the theme ${b.textContent}`;
+  want = t; b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const other = (e) => { for (const n of e.querySelectorAll('source,img')) for (const k of ['srcset', 'src']) if (n.hasAttribute(k)) n.setAttribute(k, n.getAttribute(k).replaceAll(`-${now}-`, `-${t}-`).replace(/\?v=\w+/g, '')); return e; };
+  const box = $('wearPc').closest('picture'), ph = $('wearPh'), next = other(box.cloneNode(true)), phone = other(ph.parentNode.cloneNode(true)).firstElementChild, img = next.querySelector('img'); for (const i of [img, phone]) i.loading = 'eager'; img.alt = `Paddock in the theme ${b.textContent}`;
+  await Promise.race([Promise.allSettled([img.decode(), ...(ph.offsetParent ? [phone.decode()] : [])]), new Promise((r) => setTimeout(r, 8000))]); if (want !== t) return;
+  box.replaceWith(next); ph.replaceWith(phone); part.dataset.theme = t; now = t;
 });
 
 // ---------- the bubble: follows a pointer over it, and a phone that is tilted
@@ -25,7 +25,7 @@ choose('picks', 'theme', async (t, b) => {
 // ---------- from the Hub
 hub().then(({ items }) => {
   const first = ['craftpip/harbour', 'craftpip/sunrise', 'craftpip/ration', 'craftpip/pine'].map((k) => items.find((i) => i.key === k)).filter(Boolean); if (first.length < 4) return;
-  $('shelf').append(...first.map((i) => el('a', { href: pageOf(i) }, el('div', { className: `p ${i.type}` }, el('img', { src: fileOf(i, pictureOf(i)), alt: '', loading: 'lazy' })), i.name, el('span', { textContent: i.type[0].toUpperCase() + i.type.slice(1) })))); $('shelf').hidden = false;
+  $('shelf').append(...first.map(card)); $('shelf').hidden = false;
 }).catch(() => {}); // the button to the Hub is there anyway
 
 $('copy').onclick = async () => {
@@ -34,4 +34,4 @@ $('copy').onclick = async () => {
   setTimeout(() => { $('copy').textContent = 'Copy'; }, 2200);
 };
 const seen = new IntersectionObserver((all) => { for (const x of all) if (x.isIntersecting) { x.target.classList.add('here'); seen.unobserve(x.target); } }, { rootMargin: '0px 0px -8% 0px' });
-for (const e of document.querySelectorAll('main .stage, main .desk, main .t, main .shelf')) if (e.getBoundingClientRect().top > innerHeight) { e.classList.add('rise'); seen.observe(e); } // what is in view already stays
+for (const e of document.querySelectorAll('main .show, main .pair, main .t, main .shelf')) if (e.getBoundingClientRect().top > innerHeight) { e.classList.add('rise'); seen.observe(e); } // what is in view already stays
