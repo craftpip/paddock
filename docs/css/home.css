@@ -10,7 +10,7 @@ main{padding:0}.in{padding-inline:var(--edge)}
 
 /* the pictures: the program itself. Around them only a line, and for a phone a plain frame */
 .pc{border:1px solid var(--g-line);border-radius:14px;overflow:hidden;background:#111922}.pc img{width:100%}
-.tel{padding:7px;border-radius:38px;background:#0b0c0e;border:1px solid var(--g-line)}.tel img{width:100%;border-radius:30px}
+.tel{padding:1.4%;border-radius:6%/2.9%;background:#0b0c0e;outline:1px solid var(--g-line)}.tel img{width:100%;border-radius:4.7%/2.3%}
 .both{position:relative;max-width:1120px;margin:64px auto 0;padding-right:72px}.both .tel{position:absolute;right:0;bottom:-32px;width:21%}.both+.small{margin-top:60px}
 .cut{max-width:560px;margin:56px auto 0;border:1px solid var(--g-line);border-radius:28px;overflow:hidden;background:#0d131b}.cut img{width:100%}
 .strip{max-width:920px;margin:24px auto 0;border-radius:28px;overflow:hidden;background:#151f2a}.strip img{width:100%}
