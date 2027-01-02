@@ -1,0 +1,15 @@
+<!-- {"path": "hub/publish/index.html", "title": "Publish on Paddock Hub", "about": "Share a theme, an effect, a bubble or a plugin from your own GitHub repo.", "scripts": ["publish"], "styles": ["hub", "window", "publish"]} -->
+<div class="hero"><div class="in">
+<div class="say"><h1>Publish</h1><p class="lead">Share what you made from your own GitHub repo. You give its address; everything else is read from its <b>paddock.json</b>.</p></div>
+</div></div>
+<div class="in pub"><div>
+<div class="panel" id="closed" hidden><h2>Publishing opens soon</h2><p>You can’t send anything yet. You can get ready: make your item, try it in Paddock, and put it in a public repo.</p><div class="btns"><a class="btn main" href="{root}hub/make/">Make something</a><a class="btn" href="{root}docs/sharing/">What has to be in the repo</a></div></div>
+<div class="panel" id="out" hidden><h2>Sign in first</h2><p>The Hub uses your GitHub account to see that the repo is yours. It gets no right to change anything there.</p><p class="note" id="outSays" role="status"></p><a class="btn main" id="login" href="">Sign in with GitHub</a></div>
+<div id="in" hidden><div class="panel"><p class="whoRow"><span>Signed in as <b id="who"></b></span><button type="button" id="leave">Sign out</button></p>
+<form id="send"><label class="field"><span>The address of your repo</span><input type="text" inputmode="url" id="repo" placeholder="https://github.com/name/repo" autocomplete="off" autocapitalize="off" spellcheck="false"></label><p class="note" style="margin-top:8px">Is the item in a folder of it? Open that folder on GitHub and copy its address.</p><div id="problem" role="alert"></div><p id="sent" role="status"></p><button class="btn main" id="go">Send it for review</button></form></div>
+<section class="part3"><h2>What you sent</h2><ul class="reqs" id="list"></ul></section></div>
+</div><div>
+<h2>How it goes</h2><ol><li>Try the item in Paddock from its folder. <a href="{root}docs/testing/">How to do that</a></li><li>Put the folder in a public GitHub repo of your own, with its <code>paddock.json</code>.</li><li>Send the repo’s address here. The Hub checks that the repo is yours and that the files are in order.</li><li>A person looks at it.</li></ol>
+<section class="part3"><h2>What you see then</h2><ul class="reqs"><li class="req review"><b>In review</b><p>It waits for a person to look at it.</p></li><li class="req published"><b>Published</b><p>It is on the Hub, and everybody can install it.</p></li><li class="req change"><b>Needs a change</b><p>You are told what has to change. Change it, give it a new version number, and send it again.</p></li></ul></section>
+<p class="note part3">A new version of something you published goes the same way. People keep the version they have until the new one is approved.</p>
+</div></div>

@@ -1,0 +1,1 @@
+All of the docs are now at https://paddock.prrr.in/docs/all.txt

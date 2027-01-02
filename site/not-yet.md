@@ -1,0 +1,1 @@
+> Warning: Plugins and the Paddock Hub window are not in the public version of Paddock yet. They come with the next one. The website and the makers work already, and you can read and prepare everything here. The buttons named on this page aren’t in your Paddock until then.

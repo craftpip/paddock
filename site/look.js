@@ -1,0 +1,7 @@
+// Pictures of pages, to look at: node site/look.js <folder> <path>... Each at 412 px and 1360 px, dark and light. Prints what went wrong on them. PAGE_DO: JavaScript to run first.
+import { writeFileSync } from 'node:fs'; import { join } from 'node:path'; import { browser } from './chrome.js';
+const [dir, ...paths] = process.argv.slice(2), tall = Number(process.env.TALL || 0);
+await Promise.all(paths.map(async (p) => { const c = await browser(); try { for (const [w, h, name] of [[412, 900, 'phone'], [1360, 900, 'computer']]) for (const dark of [true, false]) {
+  await c.size(w, h, { dark, phone: w < 500 }); await c.go(p); await new Promise((r) => setTimeout(r, 500)); if (process.env.PAGE_DO) { await c.run(process.env.PAGE_DO); await new Promise((r) => setTimeout(r, 300)); }
+  const full = await c.run('document.documentElement.scrollHeight'), wide = await c.run('document.documentElement.scrollWidth'); if (wide > w) console.log(`${p} ${name}: ${wide} px wide`); const high = Math.min(full, tall || (w < 500 ? 2600 : 1900)); await c.size(w, high, { dark, phone: w < 500 }); await new Promise((r) => setTimeout(r, 500));
+  writeFileSync(join(dir, `${p.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'home'}-${name}-${dark ? 'dark' : 'light'}.webp`), await c.shot({ clip: { x: 0, y: await c.run('scrollY'), width: w, height: high, scale: 1 } })); } if (c.logs.length) console.log(p, [...new Set(c.logs)].join('\n')); } finally { await c.close(); } }));

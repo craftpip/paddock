@@ -1,5 +1,5 @@
 // The search in the bar, for the docs and the items. Loaded when it is first opened.
-import { ROOT, el, hub } from './page.js'; import { fits, wordsOf } from './cards.js';
+import { ROOT, el, hub, pageOf } from './page.js'; import { fits, wordsOf } from './cards.js';
 const input = el('input', { type: 'search', placeholder: 'Search the docs and the items', ariaLabel: 'Search the docs and the items', autocomplete: 'off', spellcheck: false }); input.setAttribute('autocapitalize', 'off');
 for (const [k, v] of Object.entries({ role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'found0', 'aria-autocomplete': 'list' })) input.setAttribute(k, v);
 const hits = el('div', { className: 'hits', id: 'found0' }); hits.setAttribute('role', 'listbox'); hits.ariaLabel = 'What was found'; const says = el('p', { className: 'searchSays' }); says.setAttribute('role', 'status');
@@ -21,7 +21,7 @@ async function draw() {
   const d = inDocs(words), i = (items || []).map((x) => [fits(x, words), x]).filter(([s]) => s).sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name)); let id = 0;
   const hit = (href, name, more) => { const a = el('a', { className: 'hit', href, id: `hit${id++}`, tabIndex: -1, onclick: () => box.close() }, el('b', {}, marked(name, words)), el('small', {}, marked(more, words))); a.setAttribute('role', 'option'); a.setAttribute('aria-selected', 'false'); return a; };
   const group = (name, l) => { const g = el('div', { ariaLabel: name }, el('span', { textContent: name }), ...l); g.setAttribute('role', 'group'); g.firstChild.ariaHidden = 'true'; return g; };
-  const a = d.length ? [group('Docs', d.map(([, to, title, head, text]) => hit(new URL(`docs/${to}`, ROOT).href, head ? `${head} · ${title}` : title, around(text, words))))] : []; const b = i.length ? [group('On the Hub', [...i.slice(0, 5).map(([, x]) => hit(new URL(`hub/item/?i=${x.key}`, ROOT).href, x.name, `${x.type[0].toUpperCase()}${x.type.slice(1)}. ${x.about}`)), ...(i.length > 5 ? [hit(new URL(`hub/?q=${encodeURIComponent(input.value.trim())}`, ROOT).href, `All ${i.length} items`, 'Show them as pictures')] : [])])] : [];
+  const a = d.length ? [group('Docs', d.map(([, to, title, head, text]) => hit(new URL(`docs/${to}`, ROOT).href, head ? `${head} · ${title}` : title, around(text, words))))] : []; const b = i.length ? [group('On the Hub', [...i.slice(0, 5).map(([, x]) => hit(pageOf(x), x.name, `${x.type[0].toUpperCase()}${x.type.slice(1)}. ${x.about}`)), ...(i.length > 5 ? [hit(new URL(`hub/?q=${encodeURIComponent(input.value.trim())}`, ROOT).href, `All ${i.length} items`, 'Show them as pictures')] : [])])] : [];
   hits.replaceChildren(...a, ...b); const many = a.length + b.length > 0; says.hidden = many; says.textContent = many ? '' : docs || items ? 'Nothing found. Try another word.' : 'The search can’t be loaded just now.'; input.setAttribute('aria-expanded', String(many)); hits.scrollTop = 0; at = -1; choose(0);
 }
 input.oninput = draw; box.onclick = (e) => { if (e.target === box) box.close(); };

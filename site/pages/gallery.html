@@ -1,0 +1,77 @@
+<!-- {"path": "gallery/index.html", "styles": ["fx.css/", "gallery.css/"], "plain": ["data.js", "fx.js", "gallery.js"], "title": "Paddock gallery: themes, effects, plugins and wallpapers", "about": "Every theme, terminal effect, plugin and wallpaper of Paddock in one place. All free."} -->
+<div class="top"><div class="in">
+  <h1>Gallery</h1>
+  <p class="lead">Every theme, terminal effect, plugin and wallpaper that comes with the next version of Paddock, to look at before you pick one. All of it is free.</p>
+  <ul class="jump" aria-label="On this page"><li><a href="#themes"><b id="nThemes"></b>Themes</a></li><li><a href="#effects"><b id="nEffects"></b>Effects</a></li><li><a href="#plugins"><b id="nPlugins"></b>Plugins</a></li><li><a href="#wallpapers"><b id="nWalls"></b>Wallpapers</a></li><li><a href="#credits">Credits</a></li></ul>
+</div></div>
+<noscript><p class="in" style="padding:40px 0">This page draws its themes and effects with JavaScript. Without it, see <a href="https://github.com/craftpip/paddock">the code on GitHub</a>.</p></noscript>
+
+<section id="themes"><div class="in">
+  <h2>Themes</h2>
+  <p class="lead">A theme colours the whole page and the terminal. Press one to see it large and copy its colours. In the next version they are in Settings, under Look.</p>
+  <div class="tools">
+    <input type="search" id="q" placeholder="Search themes" aria-label="Search themes" autocomplete="off" spellcheck="false">
+    <div class="seg" role="group" aria-label="Show"><button type="button" data-kind="" aria-pressed="true">All</button><button type="button" data-kind="dark" aria-pressed="false">Dark</button><button type="button" data-kind="light" aria-pressed="false">Light</button></div>
+    <span id="found" role="status"></span>
+  </div>
+  <div id="groups"></div>
+  <p id="none" hidden>No theme has that name.</p>
+</div></section>
+
+<section id="effects" class="alt"><div class="in">
+  <h2>Effects</h2>
+  <p class="lead">Laid over the terminal, and fitted to the letters of your font. In the next version they are off unless you pick one, in Settings under Look. What you see here is drawn by its own code.</p>
+  <div class="tools still">
+    <label>Theme <select id="fxTheme"></select></label>
+    <label>Strength <input type="range" id="fxPower" min="20" max="150" step="5" value="100"> <output id="fxPowerValue" for="fxPower">100</output></label>
+  </div>
+  <p id="calmNote" class="hint" hidden>Your device asks for less movement, so falling letters and confetti stay away, as they will in Paddock.</p>
+  <div id="fxGrid" class="fxGrid"></div>
+</div></section>
+
+<section id="plugins"><div class="in">
+  <h2>Plugins</h2>
+  <p class="lead">A plugin is one JavaScript file. It runs in a sandboxed page of its own and can do only what you agreed to when you added it. These three come with the next version.</p>
+  <div id="plugGrid" class="plugGrid"></div>
+  <div class="how">
+    <div><h3>Add one, in the next version</h3>
+    <ol>
+      <li>Open <b>Settings</b>, <b>General</b>, <b>Plugins</b>.</li>
+      <li>The three above are listed there under <b>To begin with</b>: press <b>Add</b>. For any other one, choose its file, or give its path on the device of the tab in front.</li>
+      <li>Paddock shows what the plugin asks for. It is added only if you agree.</li>
+    </ol></div>
+    <div><h3>Write your own</h3>
+    <p>The <a href="{root}docs/plugins/">docs</a> say everything a plugin can do. You can hand them to a coding agent and ask for the plugin you want. It runs in the next version.</p></div>
+  </div>
+</div></section>
+
+<section id="wallpapers" class="alt"><div class="in">
+  <h2>Wallpapers</h2>
+  <p class="lead">Pictures behind the terminal, with the theme's own colour over them so the text stays readable. The next version downloads one when you pick it, in Settings under Look. Press one to see it whole.</p>
+  <div id="wallGrid" class="wallGrid"></div>
+</div></section>
+
+<section id="credits"><div class="in">
+  <h2>Credits</h2>
+  <p class="lead" id="creditLead"></p>
+  <ul id="creditList" class="credits"></ul>
+  <p class="hint" id="ownLine"></p>
+</div></section>
+<dialog id="big" aria-labelledby="bigName">
+  <div class="dHead"><div><h2 id="bigName"></h2><p id="bigMeta"></p></div>
+    <button type="button" class="btn" id="bigPrev" aria-label="The theme before">←</button><button type="button" class="btn" id="bigNext" aria-label="The next theme">→</button><button type="button" class="btn" id="bigClose" autofocus>Close</button></div>
+  <div class="dBody">
+    <div id="bigLook"></div>
+    <div class="cols">
+      <p id="bigFrom" class="from"></p>
+      <h3>Page</h3><div id="bigPage" class="sws"></div>
+      <h3>Terminal</h3><div id="bigTerm" class="sws"></div>
+      <div class="acts"><button type="button" class="btn" id="copyJson">Copy all as JSON</button><button type="button" class="btn" id="copyCss">Copy as CSS variables</button></div>
+    </div>
+  </div>
+</dialog>
+<dialog id="pic" aria-labelledby="picName">
+  <div class="dHead"><div><h2 id="picName"></h2><p id="picMeta"></p></div><button type="button" class="btn" id="picClose" autofocus>Close</button></div>
+  <div id="picBody" class="picBody"></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
