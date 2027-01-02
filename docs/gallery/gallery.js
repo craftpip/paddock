@@ -47,7 +47,7 @@
   }
 
   // ---------- themes
-  const GROUPS = [['work', 'dark', 'Professional, dark'], ['work', 'light', 'Professional, light'], ['fun', 'dark', 'Fun, dark'], ['fun', 'light', 'Fun, light'], ['extra', '', 'Extras', 'More themes, which Paddock downloads from this site when you pick one.']];
+  const GROUPS = [['work', 'dark', 'Professional, dark'], ['work', 'light', 'Professional, light'], ['fun', 'dark', 'Fun, dark'], ['fun', 'light', 'Fun, light'], ['extra', '', 'Extras', 'More themes, which the next version downloads from this site when you pick one.']];
   const maker = (t) => (t.from ? `after ${t.from.name}` : `by ${t.by || 'Paddock'}`);
   const cards = new Map(); let kind = '';
   const groups = GROUPS.map(([group, k, title, about]) => {
