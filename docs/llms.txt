@@ -1,0 +1,57 @@
+# Paddock
+
+> Terminals on all your devices, as tabs in one web page, made for coding agents. Paddock Hub is where people share themes, effects, bubbles and plugins for it.
+
+Warning: Plugins and the Paddock Hub window are not in the public version of Paddock yet. They come with the next one. The website and the makers work already, and you can read and prepare everything here. The buttons named on this page aren’t in your Paddock until then.
+
+Each page below is plain text. To build something, the page of that kind under “Make your own” and the one under “Reference” are enough.
+
+## Use Paddock
+
+- [Using Paddock](https://paddock.prrr.in/docs/start/index.txt): Install Paddock, add your devices, and find your way around.
+- [Working with agents](https://paddock.prrr.in/docs/agents/index.txt): Agents in Paddock can find each other, share a task list, open other agents and make pages for you.
+- [Running it safely](https://paddock.prrr.in/docs/safe/index.txt): Who can sign in, what plugins and agents can do, and how the Hub is protected.
+- [What’s new](https://paddock.prrr.in/docs/new/index.txt): The changes in Paddock, the latest first.
+
+## The Hub
+
+- [What the Hub is](https://paddock.prrr.in/docs/hub/index.txt): Where the Hub’s items come from, who looks at them, and what Paddock checks before it adds one.
+- [Install, update and remove](https://paddock.prrr.in/docs/install/index.txt): How to add something from the Hub, from a folder or from GitHub, keep it up to date, and take it away.
+
+## Make your own
+
+- [Your first theme](https://paddock.prrr.in/docs/first-theme/index.txt): From an empty folder to your own colours in Paddock, in about 40 lines of JSON.
+- [Your first effect](https://paddock.prrr.in/docs/first-effect/index.txt): A pattern over the terminal, from one line to a finished item.
+- [Your first bubble](https://paddock.prrr.in/docs/first-bubble/index.txt): A lamp over the sea that grows with your voice, built shape by shape.
+- [Your first plugin](https://paddock.prrr.in/docs/first-plugin/index.txt): A plugin that shows which agents wait for you, in four small steps.
+- [Testing at home](https://paddock.prrr.in/docs/testing/index.txt): How to try an item the way others will get it, and what to look at before you share it.
+
+## Share it
+
+- [Sharing on the Hub](https://paddock.prrr.in/docs/sharing/index.txt): What has to be in the repo, how you will send it, and how a new version gets out.
+- [How review works](https://paddock.prrr.in/docs/review/index.txt): What is checked by a program, what a person looks at, and why an item is refused or taken off.
+
+## Reference
+
+- [paddock.json](https://paddock.prrr.in/docs/paddock-json/index.txt): Every field of the file that describes an item, its limits, and what each message means.
+- [The theme file](https://paddock.prrr.in/docs/themes/index.txt): The 28 colours of a theme, where you see each, and what the Hub checks.
+- [The effect file](https://paddock.prrr.in/docs/effects/index.txt): The layers of an effect, its four patterns, and every limit.
+- [The bubble file](https://paddock.prrr.in/docs/bubbles/index.txt): Shapes, movement, states and limits of a voice bubble.
+- [Permissions](https://paddock.prrr.in/docs/permissions/index.txt): What a plugin can do without asking, each of the eight permissions, and which one to take.
+- [The plugin API](https://paddock.prrr.in/docs/api/index.txt): Every call of the object paddock: what it needs, what it gives back, when it fails, with an example.
+- [Scripts and jobs](https://paddock.prrr.in/docs/scripts/index.txt): How a plugin runs something on your devices, now and then or by itself, and leaves the result for you and your agents.
+- [The plugin guide](https://paddock.prrr.in/docs/plugins/index.txt): The guide that comes with Paddock, on one page: made to be given to a coding agent.
+
+## Help
+
+- [Questions and answers](https://paddock.prrr.in/docs/faq/index.txt): Short answers to what people ask first, about the Hub, safety, making and sharing.
+- [Troubleshooting](https://paddock.prrr.in/docs/troubleshooting/index.txt): What the messages mean and what to do, from installing to plugins that don’t run.
+
+## All of it
+
+- [Every page in one file](https://paddock.prrr.in/docs/all.txt)
+
+## The listing
+
+- [index.json](https://craftpip.github.io/paddock-hub/index.json): every item on the Hub, signed
+- [The format](https://craftpip.github.io/paddock-hub/FORMAT.md)

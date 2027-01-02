@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-So6fBEvgVuhQI+GPpGjKHDbZtGiV5UgQjWQBy/9oAn8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://craftpip.github.io; font-src 'self'; connect-src 'self' https://craftpip.github.io; form-action 'self'; base-uri 'none'">
+<title>Paddock Hub: themes, bubbles, effects and plugins</title>
+<meta name="description" content="Themes, voice bubbles, terminal effects and plugins for Paddock. All of them are free.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#202124" media="(prefers-color-scheme:dark)">
+<meta property="og:title" content="Paddock Hub: themes, bubbles, effects and plugins"><meta property="og:description" content="Themes, voice bubbles, terminal effects and plugins for Paddock. All of them are free."><meta property="og:image" content="https://paddock.prrr.in/img/og.png"><meta name="twitter:card" content="summary_large_image"><meta property="og:url" content="https://paddock.prrr.in/hub/"><link rel="canonical" href="https://paddock.prrr.in/hub/">
+<link rel="icon" href="../img/icon.png?v=fb267350">
+<link rel="preload" href="../font/google-sans-flex.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="../font/roboto.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../css/site.css?v=18bbf569"><link rel="stylesheet" href="../css/hub.css?v=f611000b"><link rel="stylesheet" href="../css/window.css?v=5d6d1070">
+<script src="../js/shade.js?v=b3b50177"></script>
+<script type="importmap">{"imports":{"../js/bench.js":"../js/bench.js?v=c765bfba","../js/bubbles.js":"../js/bubbles.js?v=f0d22bf4","../js/cards.js":"../js/cards.js?v=11ca0c9f","../js/config.js":"../js/config.js?v=b24229cc","../js/docs.js":"../js/docs.js?v=2ee4b807","../js/draw.js":"../js/draw.js?v=a1b57470","../js/first.js":"../js/first.js?v=b97cf68d","../js/format.js":"../js/format.js?v=6af6cbd4","../js/hub.js":"../js/hub.js?v=1e3f5f4d","../js/item.js":"../js/item.js?v=0cbd8b81","../js/make-bubble.js":"../js/make-bubble.js?v=cd52c27c","../js/make-theme.js":"../js/make-theme.js?v=130c8897","../js/maker.js":"../js/maker.js?v=1ee6fd81","../js/old.js":"../js/old.js?v=091d3dcc","../js/page.js":"../js/page.js?v=56b53860","../js/publish.js":"../js/publish.js?v=a2282acf","../js/search.js":"../js/search.js?v=886dfa20","../js/shade.js":"../js/shade.js?v=b3b50177","../js/toc.js":"../js/toc.js?v=6e49e431"}}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar" id="bar"><button type="button" class="ic needsJs" id="menu" aria-label="Menu" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><a class="name" href="../"><img src="../img/icon.png?v=fb267350" width="28" height="28" alt="">Paddock</a><nav class="links" aria-label="Main"><a href="../">Overview</a><a href="../gallery/">Gallery</a><a href="../hub/" aria-current="page">Hub</a><a href="../docs/">Docs</a><a href="../#install">Install</a></nav><button type="button" class="find0 needsJs" id="finder" aria-haspopup="dialog" aria-label="Search the docs and the Hub" aria-keyshortcuts="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.300 15.300L20.500 20.500"/></svg><span>Search</span><kbd>/</kbd></button><button type="button" class="ic needsJs" id="shade" aria-label="Dark or light"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a8.500 8.500 0 1 0 0 17z"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17" class="line"/></svg></button></header>
+<main id="main" tabindex="-1">
+<div class="in" id="shop"><div class="shopTop"><h1>Hub</h1><form role="search"><input type="search" id="q" placeholder="Search the Hub" aria-label="Search the Hub" autocomplete="off" spellcheck="false"></form><a class="btn" href="../hub/make/">Make</a><a class="btn" href="../hub/publish/">Publish</a></div>
+<nav class="kinds" id="kinds" aria-label="Kinds"><a href="../hub/" data-kind="">All</a><a href="../hub/?kind=theme" data-kind="theme">Themes</a><a href="../hub/?kind=bubble" data-kind="bubble">Bubbles</a><a href="../hub/?kind=effect" data-kind="effect">Effects</a><a href="../hub/?kind=plugin" data-kind="plugin">Plugins</a></nav>
+<div class="sortRow" id="sortRow" hidden><p id="found" role="status"></p><select id="sort" aria-label="Order"><option value="new">Newest first</option><option value="name">By name</option></select><div class="tagRow" id="tags" role="group" aria-label="Tags" hidden></div></div>
+<div id="grid"><p class="note" style="padding-top:30px">Looking for what there is…</p></div><noscript><p>This list needs JavaScript. The listing itself is <a href="https://craftpip.github.io/paddock-hub/index.json">a file on GitHub</a>.</p></noscript></div>
+<div class="in" id="item" hidden><p class="note" style="padding-top:30px">Opening it…</p></div><template id="how"><ol><li>In Paddock, open <b>Settings</b>, <b>Look</b>, <b>Paddock Hub</b>.</li><li>Find the item, press it, then press <b>Install</b>. For one that came with Paddock the button says <b>Use</b>.</li></ol>
+</template>
+
+</main>
+<footer><div class="in foot"><div><p>Paddock</p><a href="../">Overview</a><a href="../gallery/">Gallery</a><a href="../#install">Install</a><a href="../docs/new/">What’s new</a><a href="https://github.com/craftpip/paddock">Paddock on GitHub</a></div><div><p>Docs</p><a href="../docs/start/">Using Paddock</a><a href="../docs/agents/">Working with agents</a><a href="../docs/safe/">Running it safely</a><a href="../docs/troubleshooting/">Troubleshooting</a><a href="../docs/faq/">Questions</a></div><div><p>Hub</p><a href="../hub/?kind=theme">Themes</a><a href="../hub/?kind=bubble">Bubbles</a><a href="../hub/?kind=effect">Effects</a><a href="../hub/?kind=plugin">Plugins</a><a href="../hub/make/">Make something</a><a href="../hub/publish/">Publish</a><a data-support hidden>Support Paddock</a></div></div><div class="in footEnd">Free and open source, MIT licence. Everything on the Hub is free too.</div></footer>
+<script type="module" src="../js/page.js?v=56b53860"></script><script type="module" src="../js/hub.js?v=1e3f5f4d"></script>
+</body>
+</html>

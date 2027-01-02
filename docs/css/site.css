@@ -1,4 +1,4 @@
-/* What Paddock's website and the Hub share: colours, letters, the bar, buttons, the foot. The same file is in both repos: change it here, then copy it to docs/css/site.css of Paddock. Flat: no blur, shadows or gradients. */
+/* What every page shares: colours, letters, the bar and its search, buttons, the foot. Flat: no blur, shadows or gradients. */
 @font-face{font-family:"Google Sans Flex";src:url(../font/google-sans-flex.woff2) format("woff2");font-weight:400 700;font-display:optional}
 @font-face{font-family:Roboto;src:url(../font/roboto.woff2) format("woff2");font-weight:400 700;font-display:optional}
 @font-face{font-family:"Roboto Mono";src:url(../font/roboto-mono.woff2) format("woff2");font-weight:400 700;font-display:swap}
@@ -26,7 +26,7 @@ h1,h2,h3{margin:0;font-family:var(--head);font-weight:400;text-wrap:balance}h1{f
 .ic{display:flex;align-items:center;justify-content:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:none;color:var(--g-soft);cursor:pointer}.ic:hover{background:var(--g-raise)}.bar svg,.sheet svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#shade{margin:0 -8px 0 8px}#shade path:first-child{fill:currentColor}
 .find0{display:flex;align-items:center;gap:8px;width:200px;height:36px;padding:0 6px 0 10px;border:0;border-radius:18px;background:var(--g-raise);color:var(--g-soft);font-size:16px;line-height:20px;text-decoration:none;cursor:pointer}.find0:hover{text-decoration:none}.find0 svg{width:20px;height:20px}.find0 kbd{width:24px;height:24px;margin-left:auto;border-radius:12px;background:var(--g-bg);font:500 14px/24px var(--head);text-align:center}
 #menu{display:none}:root:not([data-js]) .needsJs{visibility:hidden}
-@media (max-width:1099px){#menu{display:flex;margin:0 8px 0 -8px}.bar .links{display:none}.bar .name{margin-right:auto}}
+@media (max-width:799px){#menu{display:flex;margin:0 8px 0 -8px}.bar .links{display:none}.bar .name{margin-right:auto}}
 @media (max-width:699px){.find0{width:40px;height:40px;justify-content:center;padding:0;background:none}.find0:hover{background:var(--g-raise)}.find0 svg{width:24px;height:24px}.find0 span,.find0 kbd{display:none}#shade{margin-left:0}}
 .skip{position:absolute;left:8px;top:-60px;z-index:40;padding:10px 16px;border-radius:0 0 4px 4px;background:var(--g-main);color:var(--g-ink)}.skip:focus{top:0}
 dialog{color:var(--g-text);background:var(--g-bg);border:0;padding:0}dialog::backdrop{background:#20212499}
@@ -41,3 +41,9 @@ pre{margin:0;padding:16px;border:1px solid var(--g-line);border-radius:8px;backg
 footer{border-top:1px solid var(--g-line);color:var(--g-soft);font-size:14px;line-height:20px}.foot{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;padding-block:40px 24px}.foot p{margin-bottom:4px;color:var(--g-text);font:400 16px/24px var(--head)}.foot a{display:block;width:fit-content;padding:6px 0;color:var(--g-soft)}.foot a:hover{color:var(--g-text)}.footEnd{padding-block:16px 32px}.footEnd::before{content:"";display:block;margin-bottom:16px;border-top:1px solid var(--g-line)}
 @media (max-width:699px){.foot{grid-template-columns:1fr 1fr}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* the search in the bar */
+.search{width:min(640px,100vw - 32px);max-height:min(640px,100dvh - 32px);margin:16px auto auto;border:1px solid var(--g-line);border-radius:8px;overflow:hidden}@media (min-width:700px){.search{margin-top:64px}}.search>div{display:flex;flex-direction:column;max-height:inherit}
+.searchTop{display:flex;align-items:center;border-bottom:1px solid var(--g-line)}.searchTop input{flex:1;height:48px;padding:0 16px;border:0;background:none;font-size:16px;outline:none}.searchTop input::-webkit-search-cancel-button{display:none}.searchTop button{height:48px;padding:0 16px;border:0;background:none;color:var(--g-link);font:500 14px/20px var(--head);cursor:pointer}.searchTop button:hover{background:var(--g-on)}
+.hits{overflow-y:auto;overscroll-behavior:contain;padding:8px 0}.hits [role=group]>span{display:block;padding:8px 16px 4px;color:var(--g-soft);font:500 13px/20px var(--head)}.hit{display:block;padding:8px 16px;color:var(--g-text)}.hit:hover{text-decoration:none}.hit b,.hit small{display:block}.hit b{color:var(--g-link);font-weight:400}.hit small{overflow:hidden;color:var(--g-soft);font-size:14px;line-height:20px;text-overflow:ellipsis;white-space:nowrap}.hit[aria-selected=true]{background:var(--g-on)}.hit mark{background:none;color:inherit;font-weight:700}.searchSays{padding:16px;color:var(--g-soft)}
+#hubToast{position:fixed;left:50%;bottom:24px;z-index:20;translate:-50% 0;max-width:calc(100% - 32px);padding:14px 16px;border-radius:4px;background:var(--g-text);color:var(--g-bg);font-size:14px;line-height:20px;pointer-events:none}

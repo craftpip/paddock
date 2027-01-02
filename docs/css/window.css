@@ -1,0 +1,14 @@
+/* Paddock's window in a theme's colours, and bubbles. Used by the pages and by the previews. Geist is what Paddock itself is written in, so it is loaded only where a window is drawn. */
+@font-face{font-family:Geist;src:url(../font/geist.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Geist Mono";src:url(../font/geist-mono.woff2) format("woff2");font-weight:100 900;font-display:swap}
+.pw{display:flex;flex-direction:column;width:100%;background:var(--bg);color:var(--text);overflow:hidden;font:14px/1.55 "Geist Mono",ui-monospace,Menlo,Consolas,monospace;border-radius:inherit}
+.pw *{box-sizing:border-box}.pw-tabs{display:flex;gap:6px;padding:7px;background:var(--side);border-bottom:1px solid var(--line);font:14px/1.4 Geist,system-ui,sans-serif}
+.pw-tabs span{display:flex;align-items:center;gap:8px;padding:6px 13px;border-radius:7px;background:var(--raise);color:var(--soft)}.pw-tabs .on{background:var(--bg);color:var(--text);font-weight:600}.pw-tabs i,.pw-dots i{width:9px;height:9px;border-radius:50%}
+.pw-mid{display:flex;flex:1;min-height:0}.pw-side{flex:none;width:138px;padding:10px 8px;background:var(--side);border-right:1px solid var(--line);color:var(--muted);font:14px/1.5 Geist,system-ui,sans-serif}
+.pw-side b{display:block;padding:3px 8px;font-weight:460}.pw-side span{display:block;margin-bottom:6px;padding:4px 8px 4px 18px;border-radius:6px;color:var(--soft)}.pw-side .on{background:var(--raise);color:var(--text)}
+.pw-pane{position:relative;flex:1;min-width:0;overflow:hidden}.pw-tty{padding:14px 18px;white-space:pre}.pw-fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.pw-foot{display:flex;align-items:center;background:var(--side);border-top:1px solid var(--line);color:var(--soft);font:13px/26px Geist,system-ui,sans-serif}.pw-foot b{padding:0 13px;background:var(--accent);color:var(--ink);font-weight:620}.pw-foot span{padding:0 10px}.pw-dots{display:flex;gap:5px;margin-left:auto;padding-right:10px}
+.pw .k{color:var(--accent)}.pw .b{font-weight:640}.pw .add{background:color-mix(in srgb,var(--good) 24%,var(--bg))}.pw .del{background:color-mix(in srgb,var(--bad) 24%,var(--bg))}
+.pw .c1{color:var(--t1)}.pw .c2{color:var(--t2)}.pw .c3{color:var(--t3)}.pw .c4{color:var(--t4)}.pw .c5{color:var(--t5)}.pw .c6{color:var(--t6)}.pw .c8{color:var(--t8)}
+.bubble{display:block;border-radius:50%}
+@media (max-width:640px){.pw:not(.fixed) .pw-side{display:none}.pw:not(.fixed){font-size:12.5px}.pw:not(.fixed) .pw-tty{padding:12px}}

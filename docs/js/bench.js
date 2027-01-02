@@ -1,0 +1,10 @@
+// A bubble with everything that moves it: for its page and for the maker.
+import { el } from './page.js';
+const STATES = [['hears', 'Listening'], ['works', 'Working'], ['speaks', 'Speaking'], ['waits', 'Starting']];
+export function bubbleBench(live) {
+  live.auto = true; const slide = (name, min, max, value, hint, on) => { const i = el('input', { type: 'range', min, max, step: 0.01, value }); i.oninput = () => { on(Number(i.value)); live.draw(); }; return el('label', { className: 'slide', title: hint }, name, i); };
+  const loud = el('input', { type: 'range', min: 0, max: 1, step: 0.01, value: 0.5, ariaLabel: 'Loudness' }); const auto = el('input', { type: 'checkbox', checked: true }); auto.onchange = () => { live.auto = auto.checked; if (!auto.checked) live.now.level = Number(loud.value); live.draw(); }; loud.oninput = () => { auto.checked = live.auto = false; live.now.level = Number(loud.value); live.draw(); };
+  const states = el('div', { className: 'seg', role: 'group', ariaLabel: 'State' }, STATES.map(([id, name]) => el('button', { type: 'button', textContent: name, ariaPressed: String(id === live.now.state), onclick: (e) => { live.now.state = id; for (const b of e.target.parentNode.children) b.ariaPressed = String(b === e.target); live.draw(); } })));
+  const views = el('div', { className: 'seg', role: 'group', ariaLabel: 'Seen from' }, [['Side', 0], ['Above', 1], ['Below', -1]].map(([name, v]) => el('button', { type: 'button', textContent: name, onclick: () => { lean.lastChild.value = v; live.now.lean = v; live.draw(); } }))); const lean = slide('Seen from below to above', -1, 1, live.now.lean, '', (v) => { live.now.lean = v; });
+  return el('div', { className: 'bench' }, el('div', { className: 'well' }, live.c), el('div', { className: 'knobs' }, states, el('label', { className: 'slide' }, 'Loudness', loud), el('label', { className: 'tick' }, auto, 'A voice that comes and goes'), slide('Phone tilted to the side', -1, 1, 0, '', (v) => { live.now.tilt = v; }), lean, views));
+}

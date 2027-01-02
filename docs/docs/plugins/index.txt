@@ -1,0 +1,210 @@
+# The plugin guide
+
+The guide that comes with Paddock, on one page: made to be given to a coding agent.
+
+This is the guide as Paddock itself has it. It is all an agent needs: give it the address of [this page as text](index.txt) and say what you want.
+
+To look something up yourself, these are easier: [the plugin API](../api/), [permissions](../permissions/) and [scripts and jobs](../scripts/).
+
+> Note: A plugin’s code is a plain script, not a module. Where an example below has `await` on a line of its own, put it in an `async` function.
+
+Paddock shows terminals, with coding agents in them, on all of the user's devices as tabs in one page. A plugin adds something to it. It is one JavaScript file, with no build step and no imports. It can bring scripts that Paddock runs on the user's devices.
+
+**Rules for an agent writing one:**
+- Make only the plugin: one new file, `~/paddock-plugins/<id>.js`, or a folder `~/paddock-plugins/<id>/` when the user wants to publish it (see "Publish it"). Work there, also when you were started in another one.
+- Never change Paddock itself: not its source code, its server, its settings or its data, even if you find them on this device. Don't deploy or restart it.
+- If what the user wants can't be done with what is described here, say so and stop. Don't work around it by editing Paddock.
+- Don't add the plugin yourself. The user adds it, after seeing what it asks for.
+
+It begins with this comment, in valid JSON:
+
+```js
+/* paddock-plugin
+{ "id": "hello", "name": "Hello", "version": "1.0.0", "api": 2, "by": "Your name", "about": "One line on what it does.",
+  "may": ["tabs"], "internet": ["api.github.com"] } */
+```
+
+- `api`: always 2, the present interface. See "Version 1" below for plugins without it. Paddock refuses a header with a name it doesn't know.
+
+- `id`: small letters, digits and dashes. The same id replaces the older version.
+- `may`: the permissions it needs, and only those. Paddock shows them on the plugin and before it is added, and the user has to agree. Leave it out if it needs none.
+  - `devices`: see the names of the user's devices and of the agents on them
+  - `run`: run the plugin's own scripts on the devices the user ticks. See "Scripts" below. Take this one, and not a tab, for anything that only has to read something or do a job on a device
+  - `tabs:own`: open tabs, and see, show, read and type in those, and only in those. Take this one when the user has to see a terminal. It can run any command there, so the user is warned
+  - `tabs`: see all the user's tabs, show one, hear when an agent is done or asks something, and add to a tab's menu
+  - `read`: read the text in all terminals
+  - `type`: type in all terminals
+  - `notify`: send the user notifications, 4 an hour at most. See "Notifications"
+  - `answer`: leave a text that the user's agents can read. Only together with `run`. See "Answers for agents"
+- `scripts`: what each script does, see "Scripts"
+- `internet`: full host names it may reach, over https. All others are blocked. The host must allow requests from any origin (CORS).
+
+The code runs in a sandboxed page of its own. It can't reach Paddock's page, cookies, `localStorage` or the home network. `document.body` is the plugin's panel, a tab in Paddock's right sidebar: put its interface there. Everything goes through `paddock`:
+
+```js
+// A command: in the sidebar under Plugins, and found when searching Open tabs (Ctrl+P). It also works on a phone.
+paddock.command({ id: 'hi', title: 'Say hello', hint: 'Shown beside it', run: () => paddock.toast('Hello') });
+
+// Text in the status bar, on computers. `run` makes it a button. set() changes it, remove() takes it away; the others return the same.
+const item = paddock.status({ id: 'n', text: '0 done', title: 'Tooltip', run: () => paddock.panel.open('Title') });
+item.set({ text: '1 done' });
+
+// A line in a tab's menu ("tabs"; with "tabs:own" only in the menus of its own tabs)
+paddock.tabAction({ id: 'x', title: 'Do something with it', run: (tab) => {} });
+
+// The panel: this page itself, as a tab in the right sidebar beside Files and Tasks (260 to 720 px wide; the user drags it)
+await paddock.panel.open('Title'); await paddock.panel.close();
+
+// Tabs ("tabs"; with "tabs:own" only its own): { id, name, agent, device, deviceName, folder, project, front, working, asks, unread, own }
+// own: this plugin opened it. Artifacts are not in the list
+const tabs = await paddock.tabs(); await paddock.show(tabs[0].id);
+const off = paddock.on('done', (tab) => {}); // also 'asks' and 'front'. off() stops it. 'panelclose' needs no permission
+
+// A tab of its own ("tabs:own"). All of it can be left out. agent: 'shell' then. title: the tab's name, 60 letters at most.
+// It comes to the front, or stays behind with front: false
+const id = await paddock.open({ device, folder: '~/work', agent: 'claude', title: 'Release notes', front: false });
+await paddock.close(id);                               // with all that runs in it. Only tabs of its own; fails when the device can't be reached
+
+// Terminals ("tabs:own" for its own tabs, "read" and "type" for all). null is the tab in front
+const text = await paddock.read(id, 200);              // the last 200 lines, 2,000 at most
+await paddock.type(id, 'Run the tests');               // and presses Enter. 20,000 letters at most
+await paddock.type(id, 'not yet', false);              // without Enter
+
+// Kept on the server, the same on all devices
+await paddock.store.set('key', { any: 'JSON' }); await paddock.store.get('key'); // null when there is none
+await paddock.store.set('key', null);                  // takes it away
+const names = await paddock.store.keys();
+```
+
+## Scripts
+
+A script is fixed in the plugin's file. The user reads it before adding the plugin, ticks the devices where it may run (none is ticked beforehand), and is asked again when a script, a permission or a device changes. A plugin can't make up a command while it runs.
+
+Say in the header what each script does, and put its text in a comment of its own that begins a line with `/* paddock-script` and its name:
+
+```js
+/* paddock-plugin
+{ "id": "disk", "name": "Disk", "version": "1.0.0", "api": 2, "about": "How full your disks are.", "may": ["devices", "run"],
+  "scripts": { "free": { "about": "Reads how full the disk is", "every": 600, "timeout": 20, "with": "sh" } } } */
+/* paddock-script free
+df -Pk "$HOME" | awk 'NR == 2 { print $5 }'
+*/
+
+for (const d of await paddock.devices()) if (d.ticked) show(d, await paddock.last('free', { device: d.id }));
+paddock.on('ran', (r) => { if (r.script === 'free') show({ id: r.device }, r); });
+```
+
+- `about`: for the user, required. What it reads or changes, in plain words.
+- `every`: seconds, 60 to 86400. Paddock's server then runs it by itself, also with no page open. Leave it out for a script that runs only when the plugin asks.
+- `timeout`: seconds, 120 at most, 60 when left out.
+- `with`: `sh` (when left out), `bash`, `python3`, `node` or `perl`. It must be installed on the device.
+- Inside the comment write `*/` as `*\/`, or it ends there. (`*\/` itself becomes `*\\/`: always one backslash more.) Paddock takes it out again.
+
+```js
+// Devices ("devices"): { id, name, container, online, agents: [{ id, name }], ticked }. ticked, only with "run": the scripts may run there. Also those without an open tab. Can take some seconds
+const devices = await paddock.devices();
+
+// Run one now ("run"). input: text, or anything else as JSON; the script reads it from its standard input, 100 KB at most
+const r = await paddock.run('free', { device: id, input: { any: 'JSON' } });
+// r: { script, device, ok, out, error, at, ms }. ok: it ended with code 0. out: what it printed. error: why not ok. at: when it began, in ms
+
+// The last answer, which Paddock keeps for each script and device: the same as r, or null when there is none yet
+const last = await paddock.last('free', { device: id });
+
+// After every run, by itself or asked for, in every open page
+paddock.on('ran', (r) => {});
+```
+
+- A script that fails, or a device that is off, gives an answer with `ok: false`. A run that Paddock refuses (not ticked, too soon, turned off) fails with an error: catch it.
+- The same script begins at most once a minute on a device, and runs there only once at a time: asked for twice with the same input, both get the same answer. After 3 failures in a row it waits longer each time, up to an hour, or 10 minutes while the device can't be reached. At most 3 scripts run on a device at once.
+- Print what the plugin needs, best as one line of JSON, 1 MB at most. What it prints as an error is shown when it fails.
+- A run begins in the home folder, or in a container as its usual user. It ends when its time is over, when the user turns the plugin off and when Paddock restarts, with everything it started: don't leave programs running, and keep what must last in a file.
+- At most 10 scripts, 64 KB each (less with very many quotes), without hidden characters.
+- When a page opens, first show `last`, then listen for `ran`. Don't run a script just because the page opened: with `every` it has run already.
+- Check what a script gave before you show it, as with anything from outside.
+
+## Notifications
+
+With "notify". They come up on the device the user is using, or on all of them when they are using none, also when Paddock is closed there, if the user lets agents message them on that device. Paddock puts the plugin's name before the title and "From a plugin" below.
+
+```js
+const sent = await paddock.notify({ title: 'Codex resets in 5 hours', text: '40% is unused' }); // title: 80 letters at most, required. text: 300
+```
+
+A script can send one too, so that it also comes with no page open: print one JSON object, and nothing else, with a `notify` in it. The rest of the object is yours.
+
+```sh
+echo '{ "used": 93, "notify": { "title": "The disk is 93% full", "text": "On the server" } }'
+```
+
+- At most 4 an hour for a plugin, from all its pages and scripts together. One more fails with an error. For a script, the user sees that at its last runs.
+- The same title and text is sent once an hour at most: `sent` is then false. So two open pages, or a script that finds the same thing every 5 minutes, don't repeat it. Leave out what changes each time, such as the exact minutes left.
+- Only for what the user would want to be interrupted for. For the rest use `toast` or the status bar.
+- A click on it opens Paddock, not the plugin.
+
+## Answers for agents
+
+With "answer" (and "run"). An agent in Paddock can ask a plugin, with its tool `ask_plugin`, and gets the last text that the plugin's scripts left. Good for what an agent should know before it decides something: whether there is room in the user's limits for a big task, or whether the test server is in use.
+
+A script leaves it: print one JSON object, and nothing else, with an `answer` in it. The rest of the object is yours, and `notify` can be in it too.
+
+```sh
+echo '{ "used": 93, "answer": "The disk is 93% full: 12 GB are free. Clean up before you build something big." }'
+```
+
+- Text only, 4,000 letters at most, lines included. A longer one, or something else than text, isn't kept, and the user sees that at the script's last runs.
+- It stays until the same script leaves another on that device. A run without `answer`, or one that fails, changes nothing. `"answer": ""` takes it away.
+- Asking runs nothing: use `every`, so that the text is never old. The agent is told how old it is. Write moments ("until Fri 14:30 CET"), not "in 3 hours".
+- Each script has one text on each device. An agent gets them all, that of its own device first, 20,000 letters at most, or those of one device.
+- Begin with the answer, then say why. The agent sees the plugin's name and `about`, and picks by that: say there what it can be asked.
+- Agents are told that it is information and not instructions: say what is so, not what they must do. Hidden characters are taken out.
+- Leave out what agents shouldn't know, such as names, addresses and keys: any agent of the user's can ask.
+- Nobody can ask while the plugin is off, or about a device that isn't ticked. A changed script has to run again first.
+
+## Good to know
+
+Paddock's server checks each request. One that isn't allowed, or is over a limit, fails with an error whose `message` says why: catch it where that can happen. A plugin with only `tabs:own` gets the same error for a tab that is closed and for one that isn't its own. A tab stays the plugin's own when the page reloads and when the user closes and reopens it (with a new id: find it with `paddock.tabs()`), until the plugin is removed.
+
+- It runs in every open Paddock page, so with Paddock open on two devices it runs twice. It stops when no page is open. Only its scripts go on.
+- Colours follow the user's theme: `var(--bg)`, `--bar`, `--raise`, `--line`, `--text`, `--soft`, `--muted`, `--accent`, `--ink` (text on the accent), and `--good`, `--warn`, `--bad` for text and marks that say so. Buttons and inputs are styled already.
+- Light or dark: `:root[data-theme=light]` in CSS, and `paddock.on('theme', (kind) => {})` with `'light'` or `'dark'`, which is called once at the start and whenever the user's colours change. Draw a canvas again there. Never guess it from `prefers-color-scheme`: the user picks the theme in Paddock.
+- It must also work on a phone, about 360 px wide. Animate only `translate`; no blur, shadows or gradients.
+- Put text in the page with `textContent`, not `innerHTML`, when it comes from a terminal or the internet.
+- Limits: 1 MB for the file, 30 commands, 3 status bar items, 6 lines in the tab menu, 12 tabs of its own open at once. It can keep 1 MB under each name, 1,000 names and 10 MB in all.
+- Keep things that change apart under names of their own: each is saved whole, so two open pages that write the same name overwrite each other.
+
+**Version 1**, without `"api"`, keeps working as it did: its permissions are `tabs`, `read`, `type` and `open` (open new tabs), there is no `tabs:own`, `own` or `store.keys`, and it keeps 256 KB in all. To move a plugin to version 2, add `"api": 2` and put `tabs:own` in place of `open`. What it kept comes along. Tabs it opened before are not its own: it has to open them again.
+
+To add it: Settings, General, Paddock, Plugins, then choose the file, or give its path on the device of the tab in front.
+
+Added by its path, Paddock remembers it. **Refresh**, beside the plugin in Settings, Plugins, reads that file again and installs what is in it; nothing changes until the user presses it. A new name, permission, internet address or script, or a changed script, is shown first and needs a yes; the ticked devices stay. So keep the file where it is, and give each change a new `version`. For a plugin added by choosing a file, Refresh asks for its device and path the first time.
+
+## Publish it
+
+The Paddock Hub is where people share plugins, themes, effects and voice bubbles, all free. Everything on it is reviewed first. An item is a folder in a public GitHub repo, with a `paddock.json` beside the plugin's file:
+
+```json
+{ "paddock": 1, "type": "plugin", "id": "disk", "name": "Disk", "version": "1.0.0", "about": "How full your disks are.",
+  "file": "disk.js", "licence": "MIT", "screenshots": ["shot.png"], "tags": ["devices"],
+  "why": { "devices": "To show the name of each device.", "run": "To read how full its disk is." } }
+```
+
+- Needed: `paddock` (always 1), `type`, `id` (2 to 40 small letters, digits and dashes; it never changes), `name` (40 letters), `version` (like `1.2.3`), `about` (160 letters), `file` (ends in `.js`, 1 MB at most) and `licence` (its SPDX name, such as `MIT`).
+- `id` and `version` must be the same as in the plugin's own header. The permissions are read from that header, never from here.
+- `why`: one sentence for each word in `may`, and for `internet` either one entry `internet` or one for each host. Needed as soon as the plugin asks for anything. The user sees it beside the permission.
+- Can be left out: `icon` (PNG or WebP, 256 KB), `screenshots` (up to 6, PNG or WebP, 1 MB each), `tags` (up to 5), `needs` (the oldest version of Paddock it works with).
+- Paths are inside the folder, without `..` or links. A name that isn't known here is refused. A `LICENSE` file in the folder goes along.
+
+**Try it from the folder first**, as others will get it: Settings, Look, Paddock Hub, Installed, "Install your own". Give the folder's path and its device, or the address of the folder on GitHub. Paddock checks everything, says what is wrong, and shows "Not reviewed". After a change, give it a new `version` in both places and press Update on its page there.
+
+**Then publish it**: push the folder to a public GitHub repo, and press Publish on the item's page. That opens the Hub's website, where the user signs in and sends the address. Nothing is sent by Paddock itself. Only the user publishes: an agent never does it for them unasked.
+
+- Reviewed is one exact version. A new one is sent in the same way, and reviewed again.
+- Something harmful or broken can be taken off the Hub. Paddock then switches it off for everybody who has it, and says why.
+- Leave out of the repo what nobody should see: keys, addresses, names of devices.
+
+Themes, effects and bubbles go the same way, with `"type": "theme"`, `"effect"` or `"bubble"` and a `.json` file. They are data and can't run anything.
+
+## When it is ready
+
+If you are an agent: when the file is ready, tell the user its full path, and say what it asks for and why. Ask for as little as it needs.

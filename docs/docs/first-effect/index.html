@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-2Aw68rNacdnWOm6JUZSQlQISGb+T1ht4o2Dqn+/Py7s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://craftpip.github.io; font-src 'self'; connect-src 'self' https://craftpip.github.io; form-action 'self'; base-uri 'none'">
+<title>Your first effect: Paddock docs</title>
+<meta name="description" content="A pattern over the terminal, from one line to a finished item.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#202124" media="(prefers-color-scheme:dark)">
+<meta property="og:title" content="Your first effect: Paddock docs"><meta property="og:description" content="A pattern over the terminal, from one line to a finished item."><meta property="og:image" content="https://paddock.prrr.in/img/og.png"><meta name="twitter:card" content="summary_large_image"><meta property="og:url" content="https://paddock.prrr.in/docs/first-effect/"><link rel="canonical" href="https://paddock.prrr.in/docs/first-effect/">
+<link rel="icon" href="../../img/icon.png?v=fb267350"><link rel="alternate" type="text/plain" href="index.txt">
+<link rel="preload" href="../../font/google-sans-flex.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="../../font/roboto.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../css/site.css?v=18bbf569"><link rel="stylesheet" href="../../css/hub.css?v=f611000b"><link rel="stylesheet" href="../../css/docs.css?v=249acf39"><link rel="preload" href="../../font/roboto-mono.woff2" as="font" type="font/woff2" crossorigin>
+<script src="../../js/shade.js?v=b3b50177"></script>
+<script type="importmap">{"imports":{"../../js/bench.js":"../../js/bench.js?v=c765bfba","../../js/bubbles.js":"../../js/bubbles.js?v=f0d22bf4","../../js/cards.js":"../../js/cards.js?v=11ca0c9f","../../js/config.js":"../../js/config.js?v=b24229cc","../../js/docs.js":"../../js/docs.js?v=2ee4b807","../../js/draw.js":"../../js/draw.js?v=a1b57470","../../js/first.js":"../../js/first.js?v=b97cf68d","../../js/format.js":"../../js/format.js?v=6af6cbd4","../../js/hub.js":"../../js/hub.js?v=1e3f5f4d","../../js/item.js":"../../js/item.js?v=0cbd8b81","../../js/make-bubble.js":"../../js/make-bubble.js?v=cd52c27c","../../js/make-theme.js":"../../js/make-theme.js?v=130c8897","../../js/maker.js":"../../js/maker.js?v=1ee6fd81","../../js/old.js":"../../js/old.js?v=091d3dcc","../../js/page.js":"../../js/page.js?v=56b53860","../../js/publish.js":"../../js/publish.js?v=a2282acf","../../js/search.js":"../../js/search.js?v=886dfa20","../../js/shade.js":"../../js/shade.js?v=b3b50177","../../js/toc.js":"../../js/toc.js?v=6e49e431"}}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar" id="bar"><button type="button" class="ic needsJs" id="menu" aria-label="Menu" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><a class="name" href="../../"><img src="../../img/icon.png?v=fb267350" width="28" height="28" alt="">Paddock</a><nav class="links" aria-label="Main"><a href="../../">Overview</a><a href="../../gallery/">Gallery</a><a href="../../hub/">Hub</a><a href="../../docs/" aria-current="page">Docs</a><a href="../../#install">Install</a></nav><button type="button" class="find0 needsJs" id="finder" aria-haspopup="dialog" aria-label="Search the docs and the Hub" aria-keyshortcuts="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.300 15.300L20.500 20.500"/></svg><span>Search</span><kbd>/</kbd></button><button type="button" class="ic needsJs" id="shade" aria-label="Dark or light"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a8.500 8.500 0 1 0 0 17z"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17" class="line"/></svg></button></header>
+<main id="main" tabindex="-1">
+<div class="docs"><div class="side"><nav class="docNav" aria-label="Docs"><p id="g0">Use Paddock</p><ul aria-labelledby="g0"><li><a href="../../docs/">Overview</a></li><li><a href="../../docs/start/">Using Paddock</a></li><li><a href="../../docs/agents/">Working with agents</a></li><li><a href="../../docs/safe/">Running it safely</a></li><li><a href="../../docs/new/">What’s new</a></li></ul><p id="g1">The Hub</p><ul aria-labelledby="g1"><li><a href="../../docs/hub/">What the Hub is</a></li><li><a href="../../docs/install/">Install, update and remove</a></li></ul><p id="g2">Make your own</p><ul aria-labelledby="g2"><li><a href="../../docs/first-theme/">Your first theme</a></li><li><a href="../../docs/first-effect/" aria-current="page">Your first effect</a></li><li><a href="../../docs/first-bubble/">Your first bubble</a></li><li><a href="../../docs/first-plugin/">Your first plugin</a></li><li><a href="../../docs/testing/">Testing at home</a></li></ul><p id="g3">Share it</p><ul aria-labelledby="g3"><li><a href="../../docs/sharing/">Sharing on the Hub</a></li><li><a href="../../docs/review/">How review works</a></li></ul><p id="g4">Reference</p><ul aria-labelledby="g4"><li><a href="../../docs/paddock-json/">paddock.json</a></li><li><a href="../../docs/themes/">The theme file</a></li><li><a href="../../docs/effects/">The effect file</a></li><li><a href="../../docs/bubbles/">The bubble file</a></li><li><a href="../../docs/permissions/">Permissions</a></li><li><a href="../../docs/api/">The plugin API</a></li><li><a href="../../docs/scripts/">Scripts and jobs</a></li><li><a href="../../docs/plugins/">The plugin guide</a></li></ul><p id="g5">Help</p><ul aria-labelledby="g5"><li><a href="../../docs/faq/">Questions and answers</a></li><li><a href="../../docs/troubleshooting/">Troubleshooting</a></li></ul></nav></div>
+<article><nav class="crumbs" aria-label="Where you are"><ol><li><a href="../../">Paddock</a></li><li><a href="../../docs/">Docs</a></li><li>Make your own</li><li><span aria-current="page">Your first effect</span></li></ol></nav>
+<h1>Your first effect</h1>
+<p class="lead">A pattern over the terminal, from one line to a finished item.</p>
+<div class="box first" role="note"><p><strong>What you need first:</strong> a text editor, and a folder on a device that Paddock knows. To see it over a real terminal you need the next version of Paddock.</p></div>
+<details class="onPage"><summary>On this page</summary><nav class="toc" aria-label="On this page"><ul><li><a href="#1-begin-with-one-layer">1. Begin with one layer</a></li><li><a href="#2-say-what-it-is">2. Say what it is</a></li><li><a href="#3-add-it-to-paddock">3. Add it to Paddock</a></li><li><a href="#4-add-a-second-layer">4. Add a second layer</a></li><li><a href="#5-try-it-in-two-themes">5. Try it in two themes</a></li><li><a href="#next">Next</a></li></ul></nav></details>
+<p>You will make Graph paper: a fine grid with a stronger one over it, in the colours of whatever theme is in use.</p>
+<div class="h"><h2 id="1-begin-with-one-layer">1. Begin with one layer</h2><a href="#1-begin-with-one-layer" aria-label="Link to “1. Begin with one layer”">#</a></div>
+<div class="code"><div class="codeTop"><span>Terminal</span><button type="button" class="copy needsJs">Copy</button></div><pre tabindex="0"><code>mkdir ~/graph-paper</code></pre></div>
+<p>An effect is a list of layers. Each is one pattern in one colour. Save this in the folder:</p>
+<div class="code"><div class="codeTop"><span>graph-paper.json</span><button type="button" class="copy needsJs" aria-label="Copy graph-paper.json">Copy</button></div><pre tabindex="0"><code>{
+  <span class="cs">&#34;effect&#34;</span>: <span class="cn0">1</span>,
+  <span class="cs">&#34;layers&#34;</span>: [
+    { <span class="cs">&#34;colour&#34;</span>: <span class="cs">&#34;text&#34;</span>, <span class="cs">&#34;alpha&#34;</span>: <span class="cn0">0.04</span>, <span class="cs">&#34;pattern&#34;</span>: <span class="cs">&#34;grid&#34;</span>, <span class="cs">&#34;size&#34;</span>: <span class="cn0">16</span>, <span class="cs">&#34;width&#34;</span>: <span class="cn0">1</span> }
+  ]
+}</code></pre></div>
+<p>Read it like this: a <code>grid</code> in the theme’s <code>text</code> colour, 4% solid, with a line of 1 pixel every 16 pixels.</p>
+<div class="h"><h2 id="2-say-what-it-is">2. Say what it is</h2><a href="#2-say-what-it-is" aria-label="Link to “2. Say what it is”">#</a></div>
+<div class="code"><div class="codeTop"><span>paddock.json</span><button type="button" class="copy needsJs" aria-label="Copy paddock.json">Copy</button></div><pre tabindex="0"><code>{
+  <span class="cs">&#34;paddock&#34;</span>: <span class="cn0">1</span>,
+  <span class="cs">&#34;type&#34;</span>: <span class="cs">&#34;effect&#34;</span>,
+  <span class="cs">&#34;id&#34;</span>: <span class="cs">&#34;graph-paper&#34;</span>,
+  <span class="cs">&#34;name&#34;</span>: <span class="cs">&#34;Graph paper&#34;</span>,
+  <span class="cs">&#34;version&#34;</span>: <span class="cs">&#34;1.0.0&#34;</span>,
+  <span class="cs">&#34;about&#34;</span>: <span class="cs">&#34;A fine grid, with a stronger line every fifth.&#34;</span>,
+  <span class="cs">&#34;file&#34;</span>: <span class="cs">&#34;graph-paper.json&#34;</span>,
+  <span class="cs">&#34;licence&#34;</span>: <span class="cs">&#34;MIT&#34;</span>,
+  <span class="cs">&#34;tags&#34;</span>: [<span class="cs">&#34;grid&#34;</span>, <span class="cs">&#34;calm&#34;</span>]
+}</code></pre></div>
+<div class="h"><h2 id="3-add-it-to-paddock">3. Add it to Paddock</h2><a href="#3-add-it-to-paddock" aria-label="Link to “3. Add it to Paddock”">#</a></div>
+<ol><li>Open <strong>Settings</strong>, <strong>Look</strong>, <strong>Paddock Hub</strong>, then <strong>Installed</strong>.</li><li>Under <strong>Install your own</strong>, type <code>~/graph-paper</code>, choose the device and press <strong>Install</strong>.</li><li>Press <strong>Use</strong>. The grid lies over every terminal.</li><li>How strong it looks, you set in <strong>Settings</strong>, <strong>Look</strong>, <strong>Effect over the terminal</strong>, with <strong>Strength</strong>: 20% to 150%.</li></ol>
+<div class="h"><h2 id="4-add-a-second-layer">4. Add a second layer</h2><a href="#4-add-a-second-layer" aria-label="Link to “4. Add a second layer”">#</a></div>
+<p>The first layer is at the bottom. This puts a wider grid in the accent colour over it:</p>
+<div class="code"><div class="codeTop"><span>graph-paper.json</span><button type="button" class="copy needsJs" aria-label="Copy graph-paper.json">Copy</button></div><pre tabindex="0"><code>{
+  <span class="cs">&#34;effect&#34;</span>: <span class="cn0">1</span>,
+  <span class="cs">&#34;layers&#34;</span>: [
+    { <span class="cs">&#34;colour&#34;</span>: <span class="cs">&#34;text&#34;</span>, <span class="cs">&#34;alpha&#34;</span>: <span class="cn0">0.04</span>, <span class="cs">&#34;pattern&#34;</span>: <span class="cs">&#34;grid&#34;</span>, <span class="cs">&#34;size&#34;</span>: <span class="cn0">16</span>, <span class="cs">&#34;width&#34;</span>: <span class="cn0">1</span> },
+    { <span class="cs">&#34;colour&#34;</span>: <span class="cs">&#34;accent&#34;</span>, <span class="cs">&#34;alpha&#34;</span>: <span class="cn0">0.07</span>, <span class="cs">&#34;pattern&#34;</span>: <span class="cs">&#34;grid&#34;</span>, <span class="cs">&#34;size&#34;</span>: <span class="cn0">80</span>, <span class="cs">&#34;width&#34;</span>: <span class="cn0">1</span> }
+  ]
+}</code></pre></div>
+<p>Give <code>version</code> in <code>paddock.json</code> the number <code>1.1.0</code>. Then open the effect in <strong>Installed</strong> and press <strong>Update</strong>.</p>
+<div class="h"><h2 id="5-try-it-in-two-themes">5. Try it in two themes</h2><a href="#5-try-it-in-two-themes" aria-label="Link to “5. Try it in two themes”">#</a></div>
+<p>The names <code>text</code> and <code>accent</code> are colours of the theme, so the grid fits each of them. Look at it in a dark and in a light theme. Can you still read small text easily? If not, lower <code>alpha</code>.</p>
+<div class="box tip" role="note"><p><strong>Tip:</strong> For a pattern that lies over every line of text, stay below an <code>alpha</code> of 0.15.</p></div>
+<div class="h"><h2 id="next">Next</h2><a href="#next" aria-label="Link to “Next”">#</a></div>
+<ul><li><a href="../sharing/">Share it on the Hub</a></li><li><a href="../effects/">The effect file</a>, with all patterns and limits</li></ul>
+<nav class="pager" aria-label="Previous and next page"><a href="../../docs/first-theme/"><small>Previous</small><b>Your first theme</b></a><a class="next" href="../../docs/first-bubble/"><small>Next</small><b>Your first bubble</b></a></nav>
+<p class="last"><span>Last updated <time datetime="2027-01-02">2 January 2027</time></span><a href="index.txt">This page as plain text</a><a href="https://github.com/craftpip/paddock/issues/new?title=Docs%3A%20Your%20first%20effect">Report a mistake</a></p></article>
+<aside class="right"><nav class="toc" id="toc" aria-labelledby="tocName"><p id="tocName">On this page</p><ul><li><a href="#1-begin-with-one-layer">1. Begin with one layer</a></li><li><a href="#2-say-what-it-is">2. Say what it is</a></li><li><a href="#3-add-it-to-paddock">3. Add it to Paddock</a></li><li><a href="#4-add-a-second-layer">4. Add a second layer</a></li><li><a href="#5-try-it-in-two-themes">5. Try it in two themes</a></li><li><a href="#next">Next</a></li></ul></nav></aside></div>
+</main>
+<footer><div class="in foot"><div><p>Paddock</p><a href="../../">Overview</a><a href="../../gallery/">Gallery</a><a href="../../#install">Install</a><a href="../../docs/new/">What’s new</a><a href="https://github.com/craftpip/paddock">Paddock on GitHub</a></div><div><p>Docs</p><a href="../../docs/start/">Using Paddock</a><a href="../../docs/agents/">Working with agents</a><a href="../../docs/safe/">Running it safely</a><a href="../../docs/troubleshooting/">Troubleshooting</a><a href="../../docs/faq/">Questions</a></div><div><p>Hub</p><a href="../../hub/?kind=theme">Themes</a><a href="../../hub/?kind=bubble">Bubbles</a><a href="../../hub/?kind=effect">Effects</a><a href="../../hub/?kind=plugin">Plugins</a><a href="../../hub/make/">Make something</a><a href="../../hub/publish/">Publish</a><a data-support hidden>Support Paddock</a></div></div><div class="in footEnd">Free and open source, MIT licence. Everything on the Hub is free too.</div></footer>
+<script type="module" src="../../js/page.js?v=56b53860"></script><script type="module" src="../../js/docs.js?v=2ee4b807"></script>
+</body>
+</html>

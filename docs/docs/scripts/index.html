@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-2Aw68rNacdnWOm6JUZSQlQISGb+T1ht4o2Dqn+/Py7s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://craftpip.github.io; font-src 'self'; connect-src 'self' https://craftpip.github.io; form-action 'self'; base-uri 'none'">
+<title>Scripts and jobs: Paddock docs</title>
+<meta name="description" content="How a plugin runs something on your devices, now and then or by itself, and leaves the result for you and your agents.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#202124" media="(prefers-color-scheme:dark)">
+<meta property="og:title" content="Scripts and jobs: Paddock docs"><meta property="og:description" content="How a plugin runs something on your devices, now and then or by itself, and leaves the result for you and your agents."><meta property="og:image" content="https://paddock.prrr.in/img/og.png"><meta name="twitter:card" content="summary_large_image"><meta property="og:url" content="https://paddock.prrr.in/docs/scripts/"><link rel="canonical" href="https://paddock.prrr.in/docs/scripts/">
+<link rel="icon" href="../../img/icon.png?v=fb267350"><link rel="alternate" type="text/plain" href="index.txt">
+<link rel="preload" href="../../font/google-sans-flex.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="../../font/roboto.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../css/site.css?v=18bbf569"><link rel="stylesheet" href="../../css/hub.css?v=f611000b"><link rel="stylesheet" href="../../css/docs.css?v=249acf39"><link rel="preload" href="../../font/roboto-mono.woff2" as="font" type="font/woff2" crossorigin>
+<script src="../../js/shade.js?v=b3b50177"></script>
+<script type="importmap">{"imports":{"../../js/bench.js":"../../js/bench.js?v=c765bfba","../../js/bubbles.js":"../../js/bubbles.js?v=f0d22bf4","../../js/cards.js":"../../js/cards.js?v=11ca0c9f","../../js/config.js":"../../js/config.js?v=b24229cc","../../js/docs.js":"../../js/docs.js?v=2ee4b807","../../js/draw.js":"../../js/draw.js?v=a1b57470","../../js/first.js":"../../js/first.js?v=b97cf68d","../../js/format.js":"../../js/format.js?v=6af6cbd4","../../js/hub.js":"../../js/hub.js?v=1e3f5f4d","../../js/item.js":"../../js/item.js?v=0cbd8b81","../../js/make-bubble.js":"../../js/make-bubble.js?v=cd52c27c","../../js/make-theme.js":"../../js/make-theme.js?v=130c8897","../../js/maker.js":"../../js/maker.js?v=1ee6fd81","../../js/old.js":"../../js/old.js?v=091d3dcc","../../js/page.js":"../../js/page.js?v=56b53860","../../js/publish.js":"../../js/publish.js?v=a2282acf","../../js/search.js":"../../js/search.js?v=886dfa20","../../js/shade.js":"../../js/shade.js?v=b3b50177","../../js/toc.js":"../../js/toc.js?v=6e49e431"}}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar" id="bar"><button type="button" class="ic needsJs" id="menu" aria-label="Menu" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><a class="name" href="../../"><img src="../../img/icon.png?v=fb267350" width="28" height="28" alt="">Paddock</a><nav class="links" aria-label="Main"><a href="../../">Overview</a><a href="../../gallery/">Gallery</a><a href="../../hub/">Hub</a><a href="../../docs/" aria-current="page">Docs</a><a href="../../#install">Install</a></nav><button type="button" class="find0 needsJs" id="finder" aria-haspopup="dialog" aria-label="Search the docs and the Hub" aria-keyshortcuts="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.300 15.300L20.500 20.500"/></svg><span>Search</span><kbd>/</kbd></button><button type="button" class="ic needsJs" id="shade" aria-label="Dark or light"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a8.500 8.500 0 1 0 0 17z"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17" class="line"/></svg></button></header>
+<main id="main" tabindex="-1">
+<div class="docs"><div class="side"><nav class="docNav" aria-label="Docs"><p id="g0">Use Paddock</p><ul aria-labelledby="g0"><li><a href="../../docs/">Overview</a></li><li><a href="../../docs/start/">Using Paddock</a></li><li><a href="../../docs/agents/">Working with agents</a></li><li><a href="../../docs/safe/">Running it safely</a></li><li><a href="../../docs/new/">What’s new</a></li></ul><p id="g1">The Hub</p><ul aria-labelledby="g1"><li><a href="../../docs/hub/">What the Hub is</a></li><li><a href="../../docs/install/">Install, update and remove</a></li></ul><p id="g2">Make your own</p><ul aria-labelledby="g2"><li><a href="../../docs/first-theme/">Your first theme</a></li><li><a href="../../docs/first-effect/">Your first effect</a></li><li><a href="../../docs/first-bubble/">Your first bubble</a></li><li><a href="../../docs/first-plugin/">Your first plugin</a></li><li><a href="../../docs/testing/">Testing at home</a></li></ul><p id="g3">Share it</p><ul aria-labelledby="g3"><li><a href="../../docs/sharing/">Sharing on the Hub</a></li><li><a href="../../docs/review/">How review works</a></li></ul><p id="g4">Reference</p><ul aria-labelledby="g4"><li><a href="../../docs/paddock-json/">paddock.json</a></li><li><a href="../../docs/themes/">The theme file</a></li><li><a href="../../docs/effects/">The effect file</a></li><li><a href="../../docs/bubbles/">The bubble file</a></li><li><a href="../../docs/permissions/">Permissions</a></li><li><a href="../../docs/api/">The plugin API</a></li><li><a href="../../docs/scripts/" aria-current="page">Scripts and jobs</a></li><li><a href="../../docs/plugins/">The plugin guide</a></li></ul><p id="g5">Help</p><ul aria-labelledby="g5"><li><a href="../../docs/faq/">Questions and answers</a></li><li><a href="../../docs/troubleshooting/">Troubleshooting</a></li></ul></nav></div>
+<article><nav class="crumbs" aria-label="Where you are"><ol><li><a href="../../">Paddock</a></li><li><a href="../../docs/">Docs</a></li><li>Reference</li><li><span aria-current="page">Scripts and jobs</span></li></ol></nav>
+<h1>Scripts and jobs</h1>
+<p class="lead">How a plugin runs something on your devices, now and then or by itself, and leaves the result for you and your agents.</p>
+<div class="box first" role="note"><p><strong>What you need first:</strong> a plugin that runs (<a href="../first-plugin/">your first plugin</a>), and a few lines of shell, Python, Node or Perl.</p></div>
+<details class="onPage"><summary>On this page</summary><nav class="toc" aria-label="On this page"><ul><li><a href="#a-whole-example">A whole example</a></li><li><a href="#say-what-a-script-does">Say what a script does</a></li><li><a href="#write-its-text">Write its text</a></li><li><a href="#when-a-script-may-run">When a script may run</a></li><li><a href="#send-a-notification-from-a-script">Send a notification from a script</a></li><li><a href="#leave-an-answer-for-agents">Leave an answer for agents</a></li><li><a href="#when-something-is-wrong">When something is wrong</a></li></ul></nav></details>
+<p>A plugin’s page can’t reach your devices. A script can: a short program in the plugin’s file, which Paddock runs there for it. The user reads it before they add the plugin, and ticks the devices where it may run.</p>
+<div class="h"><h2 id="a-whole-example">A whole example</h2><a href="#a-whole-example" aria-label="Link to “A whole example”">#</a></div>
+<p>Disk watch reads every 10 minutes how full the disk is, warns when it is nearly full, and tells agents when they ask.</p>
+<div class="code"><div class="codeTop"><span>disk-watch.js</span><button type="button" class="copy needsJs" aria-label="Copy disk-watch.js">Copy</button></div><pre tabindex="0"><code><span class="cr">/* paddock-plugin
+{ &#34;id&#34;: &#34;disk-watch&#34;, &#34;name&#34;: &#34;Disk watch&#34;, &#34;version&#34;: &#34;1.0.0&#34;, &#34;api&#34;: 2, &#34;by&#34;: &#34;Your name&#34;,
+  &#34;about&#34;: &#34;How full the disks of your devices are. Ask it before a big build.&#34;,
+  &#34;may&#34;: [&#34;devices&#34;, &#34;run&#34;, &#34;notify&#34;, &#34;answer&#34;],
+  &#34;scripts&#34;: {
+    &#34;free&#34;: { &#34;about&#34;: &#34;Reads how full the disk of your home folder is. Changes nothing.&#34;, &#34;every&#34;: 600, &#34;timeout&#34;: 20, &#34;with&#34;: &#34;sh&#34; }
+  } } */</span>
+<span class="cr">/* paddock-script free
+df -Pk &#34;$HOME&#34; | awk 'NR == 2 {
+  used = $5; sub(&#34;%&#34;, &#34;&#34;, used); free = int($4 / 1048576)
+  printf &#34;{ \&#34;used\&#34;: %d, \&#34;free\&#34;: %d&#34;, used, free
+  printf &#34;, \&#34;answer\&#34;: \&#34;The disk is %d%% full: %d GB are free.\&#34;&#34;, used, free
+  if (used &#62;= 90) printf &#34;, \&#34;notify\&#34;: { \&#34;title\&#34;: \&#34;The disk is nearly full\&#34;, \&#34;text\&#34;: \&#34;%d GB are free\&#34; }&#34;, free
+  print &#34; }&#34;
+}'
+*/</span>
+
+<span class="ck">const</span> rows = <span class="ck">new</span> Map(); <span class="cr">// one line for each device</span>
+
+<span class="ck">function</span> show(name, device, answer) {
+  <span class="ck">if</span> (!rows.has(device)) { <span class="ck">const</span> p = document.createElement(<span class="cs">'p'</span>); rows.set(device, p); document.body.append(p); }
+  <span class="ck">let</span> text = <span class="cs">'not read yet'</span>;
+  <span class="ck">if</span> (answer &#38;&#38; !answer.ok) text = answer.error;
+  <span class="ck">if</span> (answer?.ok) { <span class="ck">const</span> { used, free } = JSON.parse(answer.out); text = <span class="cs">`${used}% full, ${free} GB free`</span>; }
+  rows.get(device).textContent = <span class="cs">`${name}: ${text}`</span>;
+}
+
+<span class="ck">async</span> <span class="ck">function</span> start() {
+  <span class="ck">const</span> names = <span class="ck">new</span> Map();
+  <span class="ck">for</span> (<span class="ck">const</span> device <span class="ck">of</span> <span class="ck">await</span> paddock.devices()) {
+    <span class="ck">if</span> (!device.ticked) <span class="ck">continue</span>;
+    names.set(device.id, device.name);
+    show(device.name, device.id, <span class="ck">await</span> paddock.last(<span class="cs">'free'</span>, { device: device.id }));
+  }
+  paddock.on(<span class="cs">'ran'</span>, (answer) =&#62; show(names.get(answer.device) || answer.device, answer.device, answer));
+}
+
+paddock.command({ id: <span class="cs">'open'</span>, title: <span class="cs">'Disk watch'</span>, hint: <span class="cs">'How full the disks are'</span>, run: () =&#62; paddock.panel.open() });
+start();</code></pre></div>
+<p>Its <code>paddock.json</code> needs a reason for each of the four:</p>
+<div class="code"><div class="codeTop"><span>paddock.json</span><button type="button" class="copy needsJs" aria-label="Copy paddock.json">Copy</button></div><pre tabindex="0"><code>{
+  <span class="cs">&#34;paddock&#34;</span>: <span class="cn0">1</span>,
+  <span class="cs">&#34;type&#34;</span>: <span class="cs">&#34;plugin&#34;</span>,
+  <span class="cs">&#34;id&#34;</span>: <span class="cs">&#34;disk-watch&#34;</span>,
+  <span class="cs">&#34;name&#34;</span>: <span class="cs">&#34;Disk watch&#34;</span>,
+  <span class="cs">&#34;version&#34;</span>: <span class="cs">&#34;1.0.0&#34;</span>,
+  <span class="cs">&#34;about&#34;</span>: <span class="cs">&#34;How full the disks of your devices are.&#34;</span>,
+  <span class="cs">&#34;file&#34;</span>: <span class="cs">&#34;disk-watch.js&#34;</span>,
+  <span class="cs">&#34;licence&#34;</span>: <span class="cs">&#34;MIT&#34;</span>,
+  <span class="cs">&#34;why&#34;</span>: {
+    <span class="cs">&#34;devices&#34;</span>: <span class="cs">&#34;To show the name of each device.&#34;</span>,
+    <span class="cs">&#34;run&#34;</span>: <span class="cs">&#34;To read how full its disk is. It changes nothing.&#34;</span>,
+    <span class="cs">&#34;notify&#34;</span>: <span class="cs">&#34;To warn you when a disk is 90% full.&#34;</span>,
+    <span class="cs">&#34;answer&#34;</span>: <span class="cs">&#34;So that agents know how much room is left before a big build.&#34;</span>
+  }
+}</code></pre></div>
+<div class="h"><h2 id="say-what-a-script-does">Say what a script does</h2><a href="#say-what-a-script-does" aria-label="Link to “Say what a script does”">#</a></div>
+<p>In the header, under <code>scripts</code>, each script has a name and this:</p>
+<div class="table many"><table role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Name</th><th scope="col" role="columnheader">What it is</th><th scope="col" role="columnheader">Left out</th></tr></thead><tbody role="rowgroup"><tr role="row"><td role="cell"><code>about</code></td><td role="cell" data-of="What it is">For the user: what it reads or changes, in plain words</td><td role="cell" data-of="Left out">Has to be there</td></tr><tr role="row"><td role="cell"><code>every</code></td><td role="cell" data-of="What it is">Runs by itself every so many seconds, 60 to 86400</td><td role="cell" data-of="Left out">It runs only when the plugin asks</td></tr><tr role="row"><td role="cell"><code>timeout</code></td><td role="cell" data-of="What it is">How long it may take, 1 to 120 seconds</td><td role="cell" data-of="Left out">60</td></tr><tr role="row"><td role="cell"><code>with</code></td><td role="cell" data-of="What it is"><code>sh</code>, <code>bash</code>, <code>python3</code>, <code>node</code> or <code>perl</code></td><td role="cell" data-of="Left out"><code>sh</code></td></tr></tbody></table></div>
+<p>A name has 1 to 30 small letters, digits and dashes, and begins with a letter. What <code>with</code> names must be installed on the device.</p>
+<div class="h"><h2 id="write-its-text">Write its text</h2><a href="#write-its-text" aria-label="Link to “Write its text”">#</a></div>
+<p>The text is in a comment of its own, which begins a line with <code>/* paddock-script</code> and the name, and ends with <code>*/</code>.</p>
+<ul><li>Does the script itself have a <code>*/</code> in it? Write <code>*\/</code>. Paddock takes the backslash out again.</li><li>64 KB at most, and less with very many quotes. No hidden characters.</li><li>It begins in the home folder. In a container it runs as the container’s usual user.</li><li>What it is given with <code>input</code> comes on its standard input.</li><li>Print one line of JSON when there is more than one thing to say. 1 MB at most.</li><li>End with a code other than 0 when something went wrong, and print why as an error. The user sees it at the plugin’s <strong>Last runs</strong>.</li></ul>
+<p>With input, in Python:</p>
+<div class="code"><div class="codeTop"><span>word-count.js</span><button type="button" class="copy needsJs" aria-label="Copy word-count.js">Copy</button></div><pre tabindex="0"><code><span class="cr">/* paddock-plugin
+{ &#34;id&#34;: &#34;word-count&#34;, &#34;name&#34;: &#34;Word count&#34;, &#34;version&#34;: &#34;1.0.0&#34;, &#34;api&#34;: 2, &#34;about&#34;: &#34;Counts the words of a text on a device.&#34;,
+  &#34;may&#34;: [&#34;devices&#34;, &#34;run&#34;],
+  &#34;scripts&#34;: { &#34;count&#34;: { &#34;about&#34;: &#34;Counts the words it is given. Reads no files.&#34;, &#34;with&#34;: &#34;python3&#34;, &#34;timeout&#34;: 10 } } } */</span>
+<span class="cr">/* paddock-script count
+import json, sys
+text = json.load(sys.stdin)[&#34;text&#34;]
+print(json.dumps({&#34;words&#34;: len(text.split())}))
+*/</span>
+
+<span class="ck">async</span> <span class="ck">function</span> count() {
+  <span class="ck">const</span> device = (<span class="ck">await</span> paddock.devices()).find((d) =&#62; d.ticked &#38;&#38; d.online);
+  <span class="ck">if</span> (!device) <span class="ck">return</span> paddock.toast(<span class="cs">'Tick a device in Settings, Plugins'</span>);
+  <span class="ck">const</span> answer = <span class="ck">await</span> paddock.run(<span class="cs">'count'</span>, { device: device.id, input: { text: <span class="cs">'one two three'</span> } });
+  paddock.toast(answer.ok ? <span class="cs">`${JSON.parse(answer.out).words} words`</span> : answer.error);
+}
+
+paddock.command({ id: <span class="cs">'count'</span>, title: <span class="cs">'Count words'</span>, run: () =&#62; count().<span class="ck">catch</span>((error) =&#62; paddock.toast(error.message)) });</code></pre></div>
+<div class="box warning" role="note"><p><strong>Warning:</strong> Never build a command out of input. Read it as data, as above. What comes from a terminal or the internet could hold anything.</p></div>
+<div class="h"><h2 id="when-a-script-may-run">When a script may run</h2><a href="#when-a-script-may-run" aria-label="Link to “When a script may run”">#</a></div>
+<ul><li>Only on devices that the user ticked. None is ticked beforehand. They change it with <strong>Devices</strong> at the plugin in <strong>Plugins</strong>.</li><li>At most once a minute on each device. Asked for sooner, it fails: “A script can run once a minute on a device. Again in … seconds.”</li><li>Only once at a time on a device. Two pages that ask for the same thing get the same answer.</li><li>At most 3 scripts at once on one device, of all plugins together.</li><li>After 3 failures in a row, it waits twice as long each time, up to an hour. While the device can’t be reached, up to 10 minutes.</li><li>It is stopped, with everything it started, when its time is over, when the user turns the plugin off and when Paddock restarts.</li></ul>
+<p>Scripts with <code>every</code> are run by Paddock’s server, also with no page open.</p>
+<div class="box tip" role="note"><p><strong>Tip:</strong> When the page opens, show <code>paddock.last</code> first and then listen for <code>ran</code>. Don’t run a script because the page opened.</p></div>
+<div class="h"><h2 id="send-a-notification-from-a-script">Send a notification from a script</h2><a href="#send-a-notification-from-a-script" aria-label="Link to “Send a notification from a script”">#</a></div>
+<p>With <code>notify</code> in <code>may</code>. The script prints one JSON object, and nothing else, with a <code>notify</code> in it:</p>
+<div class="code"><div class="codeTop"><span>Terminal</span><button type="button" class="copy needsJs">Copy</button></div><pre tabindex="0"><code>echo <span class="cs">'{ &#34;used&#34;: 93, &#34;notify&#34;: { &#34;title&#34;: &#34;The disk is nearly full&#34;, &#34;text&#34;: &#34;12 GB are free&#34; } }'</span></code></pre></div>
+<p>The limits are those of <a href="../api/#notify"><code>paddock.notify</code></a>. The same words are sent once an hour at most, so leave out what changes each time, such as the exact minutes left. Was it refused? The user sees why at <strong>Last runs</strong>.</p>
+<div class="h"><h2 id="leave-an-answer-for-agents">Leave an answer for agents</h2><a href="#leave-an-answer-for-agents" aria-label="Link to “Leave an answer for agents”">#</a></div>
+<p>With <code>answer</code> in <code>may</code>. An agent in Paddock can ask a plugin with its tool <code>ask_plugin</code>, and gets the last text that its scripts left. Asking runs nothing.</p>
+<div class="code"><div class="codeTop"><span>Terminal</span><button type="button" class="copy needsJs">Copy</button></div><pre tabindex="0"><code>echo <span class="cs">'{ &#34;used&#34;: 93, &#34;answer&#34;: &#34;The disk is 93% full: 12 GB are free. Clean up before you build something big.&#34; }'</span></code></pre></div>
+<ul><li>Text, 4,000 letters at most.</li><li>It stays until the same script leaves another on that device. A run without <code>answer</code>, or one that fails, changes nothing. <code>&#34;answer&#34;: &#34;&#34;</code> takes it away.</li><li>The agent is told how old it is. Write a time of day in it, not “in 3 hours”.</li><li>The agent picks a plugin by its <code>name</code> and <code>about</code>. Say there what it can be asked.</li><li>Any agent of the user can ask, so leave out names, addresses and keys.</li></ul>
+<div class="h"><h2 id="when-something-is-wrong">When something is wrong</h2><a href="#when-something-is-wrong" aria-label="Link to “When something is wrong”">#</a></div>
+<p>Before the plugin is added:</p>
+<div class="table"><table><thead><tr><th scope="col">Message</th><th scope="col">What to do</th></tr></thead><tbody><tr><td>A plugin with &#34;run&#34; in “may” needs “scripts”.</td><td>Describe the script in the header, or take <code>run</code> out</td></tr><tr><td>A plugin with “scripts” needs &#34;run&#34; in “may”.</td><td>Add <code>run</code></td></tr><tr><td>A plugin with &#34;answer&#34; in “may” needs &#34;run&#34; too: only its scripts can leave something for agents.</td><td>Add <code>run</code> and a script</td></tr><tr><td>The script “…” needs an “about”: what it does, for the user.</td><td>Add it</td></tr><tr><td>The text of the script “…” is missing: it goes in a comment that begins with /* paddock-script …</td><td>Check the name, and that the comment begins at the start of a line</td></tr><tr><td>“every” must be 60 to 86400 seconds.</td><td>Once a minute is the most often</td></tr><tr><td>The script “…” has hidden characters.</td><td>Type the line again instead of copying it</td></tr></tbody></table></div>
+<p>At its last runs, or as an error of <code>run</code>:</p>
+<div class="table"><table><thead><tr><th scope="col">Message</th><th scope="col">What to do</th></tr></thead><tbody><tr><td>You didn’t allow this plugin to run anything on that device. Choose its devices in Settings, Plugins.</td><td>Tick the device</td></tr><tr><td>It took longer than … seconds.</td><td>Raise <code>timeout</code>, or do less at once</td></tr><tr><td>It answered more than 1 MB.</td><td>Print only what the plugin needs</td></tr><tr><td>It failed … times in a row. It can run there again in … seconds.</td><td>Look at <strong>Last runs</strong> for the reason</td></tr><tr><td>That script is already running there, with something else to work on.</td><td>Wait for <code>ran</code>, then ask again</td></tr><tr><td>It was stopped: the plugin was turned off or changed.</td><td>Nothing is wrong</td></tr></tbody></table></div>
+<nav class="pager" aria-label="Previous and next page"><a href="../../docs/api/"><small>Previous</small><b>The plugin API</b></a><a class="next" href="../../docs/plugins/"><small>Next</small><b>The plugin guide</b></a></nav>
+<p class="last"><span>Last updated <time datetime="2027-01-02">2 January 2027</time></span><a href="index.txt">This page as plain text</a><a href="https://github.com/craftpip/paddock/issues/new?title=Docs%3A%20Scripts%20and%20jobs">Report a mistake</a></p></article>
+<aside class="right"><nav class="toc" id="toc" aria-labelledby="tocName"><p id="tocName">On this page</p><ul><li><a href="#a-whole-example">A whole example</a></li><li><a href="#say-what-a-script-does">Say what a script does</a></li><li><a href="#write-its-text">Write its text</a></li><li><a href="#when-a-script-may-run">When a script may run</a></li><li><a href="#send-a-notification-from-a-script">Send a notification from a script</a></li><li><a href="#leave-an-answer-for-agents">Leave an answer for agents</a></li><li><a href="#when-something-is-wrong">When something is wrong</a></li></ul></nav></aside></div>
+</main>
+<footer><div class="in foot"><div><p>Paddock</p><a href="../../">Overview</a><a href="../../gallery/">Gallery</a><a href="../../#install">Install</a><a href="../../docs/new/">What’s new</a><a href="https://github.com/craftpip/paddock">Paddock on GitHub</a></div><div><p>Docs</p><a href="../../docs/start/">Using Paddock</a><a href="../../docs/agents/">Working with agents</a><a href="../../docs/safe/">Running it safely</a><a href="../../docs/troubleshooting/">Troubleshooting</a><a href="../../docs/faq/">Questions</a></div><div><p>Hub</p><a href="../../hub/?kind=theme">Themes</a><a href="../../hub/?kind=bubble">Bubbles</a><a href="../../hub/?kind=effect">Effects</a><a href="../../hub/?kind=plugin">Plugins</a><a href="../../hub/make/">Make something</a><a href="../../hub/publish/">Publish</a><a data-support hidden>Support Paddock</a></div></div><div class="in footEnd">Free and open source, MIT licence. Everything on the Hub is free too.</div></footer>
+<script type="module" src="../../js/page.js?v=56b53860"></script><script type="module" src="../../js/docs.js?v=2ee4b807"></script>
+</body>
+</html>

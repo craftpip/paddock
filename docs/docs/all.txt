@@ -1,0 +1,2301 @@
+# Using Paddock
+
+Install Paddock, add your devices, and find your way around.
+
+What you need first: a Linux machine that is always on, and the SSH login of your other computers.
+
+## Install it
+You need one Linux machine that is always on, with systemd, `tmux`, `ssh` and `curl`. The server is built there, which needs [Rust](https://rustup.rs) 1.89 or newer, a C compiler, and Node with npm. Once it is built, it needs none of these three.
+
+```sh
+sudo apt install tmux curl build-essential nodejs npm
+curl https://sh.rustup.rs -sSf | sh -s -- -y
+git clone https://github.com/craftpip/paddock.git
+cd paddock
+./install.sh
+```
+
+The first build takes some minutes. Then it prints a password. Open `http://<that machine>:8310` and sign in.
+
+To update, run `git pull` and `./install.sh` again. Your settings, projects and open tabs stay.
+
+## Add your other computers
+Press **+ Device**, or open **Settings**, **General**, **Devices**. Add a computer by a name and `user@host`. Each one needs `tmux`, and must accept the SSH key of the machine Paddock runs on. Tap a computer to see its containers and add those too.
+
+## Open a tab
+Press `+`, then go down the window: the device, the project, and what to open. A project is a folder you saved. Paddock lists the shells and agents it found on that device.
+
+- Click a name for a new session. **Continue** goes back to the last one.
+- **Model** starts the agent with a model you pick.
+- **Full permissions** starts it with its own flag for never asking before it acts. The tab then shows FULL. It is off again each time the window opens.
+
+> Warning: With full permissions an agent changes and deletes files, and runs programs, without asking. Use it only where you can afford a mistake.
+
+
+Sessions run in tmux on the device. They go on when you close the browser, change to another device or restart Paddock. A reboot of the device ends them.
+
+## Find your way
+- A tab glows while its terminal is working. A **?** on it means that the agent asks you something and waits.
+- **Split view**, on a computer: drag a tab onto a terminal. Near an edge it opens beside, above or below it.
+- **Explore Files** and **Tasks** above a terminal open the panel at the right, which follows the tab you are in.
+- Right-click a tab, or hold it on a phone, for **New chat**, **Show in Files** and the tabs that were closed in that project.
+- **Resume**, at the top of a tab whose agent has ended, starts it again in the same conversation. That works for Claude, Codex, opencode and Antigravity.
+- On a phone, tap the terminal for the keyboard, with two rows of extra keys above it.
+- Paste a picture with `Ctrl+V`, or drop files on the terminal. Paddock saves them on that device and types the path.
+
+## Keys
+These work in the installed app. In a browser window, the browser keeps some of them for itself. On a Mac, `Cmd` works like `Ctrl`, except for `Ctrl+Tab`.
+
+| Keys | What they do |
+|---|---|
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | The next tab, the one before |
+| `Ctrl+T` | New tab |
+| `Ctrl+W` | Close the tab, or the window open over it |
+| `Ctrl+Shift+T` | Open the tab you closed last again |
+| `Ctrl+P` | Find a tab |
+| `Ctrl+B` | Open or close the sidebar |
+| `Ctrl+Shift+F` | Find in the terminal |
+| `Ctrl+Shift+O` | Explore Files |
+| `Ctrl+,` | Settings |
+| `Ctrl+/` | All the shortcuts |
+
+## Make it look as you like
+**Settings**, **Look** has the theme, font, wallpaper and effects. Paddock brings 50 themes: 32 dark ones and 18 light ones. More are on the Hub: [how to install them](../install/).
+
+> Warning: Plugins and the Paddock Hub window are not in the public version of Paddock yet. They come with the next one. The website and the makers work already, and you can read and prepare everything here. The buttons named on this page aren’t in your Paddock until then.
+
+## Talk instead of typing
+Voice needs one program of your own, [Lipi](https://github.com/craftpip/lipi), with its server on. It writes down what you say and speaks the answers. Connect it in **Settings**, **Voice**. Then tap the microphone beside the tabs: what you say is sent when you have finished, the agent answers aloud, and it listens again.
+
+## Install it as an app
+Browsers allow that only on a secure address. Paddock serves one by itself, on port 8311, with a certificate of its own. After you sign in, **Install certificate** at the bottom of the side panel has the download and the steps for your device.
+
+
+# Working with agents
+
+Agents in Paddock can find each other, share a task list, open other agents and make pages for you.
+
+What you need first: Paddock, and at least one coding agent on a device. [Using Paddock](../start/) has the steps.
+
+Paddock is also an MCP server. An agent that is connected to it gets tools for working with the other tabs. MCP is the way coding agents reach tools outside themselves.
+
+## Connect them
+1. On the machine Paddock runs on, put a key in `~/.config/paddock/env`, and restart Paddock. Without a key this is off.
+
+   ```sh
+   (umask 077; echo "PADDOCK_MCP_KEY=$(openssl rand -hex 32)" >> ~/.config/paddock/env)
+   systemctl --user restart paddock
+   ```
+
+2. Open **Settings**, **MCP**, **Servers**. Tap a device and press **Dock** for one agent, or **Dock all agents**. **Dock on all devices** does everything at once.
+3. Start the agents that are open again, so that they see it.
+
+Docking gives an agent Paddock’s tools and a short text on how to use them. **Undock** takes both back. It works for Claude, Codex, opencode, Gemini, Antigravity and Hermes.
+
+> Warning: The key lets whoever has it run anything on your devices. Keep it like a password.
+
+## What they can do then
+| Tools | What for |
+|---|---|
+| `list_tabs`, `send_message`, `read_messages` | See who is in the other tabs and what they work on, and message them. A message is typed in the other tab, so you can follow it and join in |
+| `list_devices`, `open_agent`, `wait`, `read_tab`, `send`, `read_file`, `close_tab` | Open other agents on any device, give them work and read the result |
+| `attach_tab`, `detach_tab` | Give a tab to an agent as its child, or make a child your own |
+| `create_tasks`, `update_tasks`, `list_tasks` | Keep the task list of the project |
+| `publish_version`, `publish_files`, `edit_version`, `read_artifact`, `get_artifact`, `list_artifacts`, `list_files` | Make pages for you, called artifacts |
+| `set_tab_title`, `notify`, `ask_plugin` | Name their tab, send you a notification, ask one of your plugins |
+
+You don’t have to name a tool. Say what you want, for example: “Ask the agent in the api tab which port it uses”, or “Have Codex review this on my desktop while you write the tests”.
+
+## Child tabs
+An agent that opens another gets it as a child tab. The child sits after the tab that opened it, reports back once when it is done, and closes a minute later. Right-click it and choose **Detach** to keep it as your own. A child of Claude, Codex or Antigravity that is closed isn’t gone: a message from its parent opens it again, with its conversation.
+
+## Tasks
+Agents of one project share one list. You see it under **Tasks** in the panel at the right: to do, in progress and done. A done task waits until you have looked at it and tick it off.
+
+## Artifacts
+A report, a chart or a small app is easier to look at as a page than in a terminal. An agent publishes it, and you find it under **Artifacts** in the side panel. Each version is kept. Artifacts run closed off: they can’t reach Paddock, your sign-in or your devices.
+
+## What they may do
+**Settings**, **MCP**, **Permissions** has it for all agents at once: whether they may read, message, attach, type in and close the tabs you opened, and whether they may open tabs, read files, publish artifacts and send notifications. Typing in your tabs and closing them are off until you turn them on.
+
+These cover Paddock’s own tools only. An agent with a shell can do whatever its own permissions allow.
+
+
+# Running it safely
+
+Who can sign in, what plugins and agents can do, and how the Hub is protected.
+
+> Warning: Anyone who can sign in to your Paddock controls every device in it. Don’t put it on the internet.
+
+## Keep others out
+- Paddock answers addresses in your home network and VPN only. It refuses requests that came through a reverse proxy.
+- To reach it from outside, use a VPN such as WireGuard.
+- Use a long password. Wrong tries are limited. Change it in **Settings**, **General**, **Paddock**. A new one signs out every browser that used the old one.
+- Plain `http` can be read by others in the same network. Paddock also serves `https`, on port 8311, with a certificate of its own. Until your device trusts that, its browser warns you once.
+- The key for agents, `PADDOCK_MCP_KEY`, is as strong as the password. Keep it in `~/.config/paddock/env` and nowhere else.
+
+## Agents
+- An agent can do what its own permissions allow. **Full permissions** lets it act without asking: use that only where you can afford a mistake.
+- **Settings**, **MCP**, **Permissions** decides what agents may do with other tabs.
+- What an agent reads on a web page or in a repo may hold instructions meant for it. Look at what it is about to do before you say yes.
+
+## Themes, effects and bubbles
+They are colours and shapes in a text file. They can’t run anything, whoever made them.
+
+## Plugins
+A plugin is a program. It runs in a closed-off page, without access to Paddock’s own page, your sign-in or your home network. It can do only what you agreed to, and Paddock’s server checks each request.
+
+Look twice at these permissions, which Paddock shows in red. [All of them, one by one](../permissions/).
+
+- **Run its scripts on devices you tick**: a script can do there all that you can. You can read each script before you agree, and tick only the devices it needs.
+- **Open tabs, and read and type only in those**: it can run any command there.
+- **Read your terminals**: everything that is written in them, also what should stay secret.
+- **Type in your terminals**: that can run any command on any of your devices.
+
+A plugin that reads your terminals and also uses the internet could send away what it reads. Is there no good reason for both? Don’t add it. When an update asks for more, or changes a script, Paddock asks you again.
+
+## The Hub
+- A person looks at every item, and at every new version, before it is listed. A review lowers the risk. It doesn’t prove that a plugin is safe.
+- Each approved version is signed with a key that stays on the owner’s computer. Paddock holds the other half of the key, and installs from the Hub only when the signature and the sum of every file are right.
+- What you install from a folder or a GitHub address isn’t signed. Paddock says **Not reviewed**.
+- Something wrong with an item? Use **Report this item** on its page.
+
+More on this: [what the Hub is and how it is kept safe](../hub/).
+
+
+# What’s new
+
+The changes in Paddock, the latest first.
+
+## Coming in the next version
+These are finished or nearly so, and not in the public version yet:
+
+- Paddock Hub: themes, effects, bubbles and plugins that people share, in **Settings**, **Look**
+- Plugins, with permissions, scripts and storage
+- Voice: talk with the agent in the open tab
+- Tasks that the agents of a project share, and docking agents with one press
+- More themes, effects over the terminal, wallpapers and fonts
+- The server is one program, written in Rust
+
+## 23 December 2026
+- Artifacts open in tabs of their own, and their pictures can be used elsewhere
+- Child agents report back once
+- Full permissions as a choice when you open an agent
+- Video in the file viewer plays while it loads
+- A file explorer
+- Artifacts: pages that agents make for you
+- Child agents: an agent opens others and gets their results
+- The phone’s Back button goes back in Paddock
+
+## 22 December 2026
+- An image editor, before a picture goes to an agent
+- HTTPS with Paddock’s own certificate
+- Zoom, and fixes for dictation and phones
+
+## 21 December 2026
+- The project is called Paddock now. It was called Termy.
+
+## 20 December 2026
+- The first public version: terminals on all your devices, as tabs in one web page
+- Files that are named in a terminal open with a click
+
+
+# What the Hub is
+
+Where the Hub’s items come from, who looks at them, and what Paddock checks before it adds one.
+
+The Paddock Hub is a list of themes, effects, bubbles and plugins that people made for Paddock. You see it on [this website](../../hub/) and in Paddock itself, under **Settings**, **Look**, **Paddock Hub**.
+
+> Warning: Plugins and the Paddock Hub window are not in the public version of Paddock yet. They come with the next one. The website and the makers work already, and you can read and prepare everything here. The buttons named on this page aren’t in your Paddock until then.
+
+## How an item gets there
+1. Somebody makes it and keeps it in a public GitHub repo of their own.
+2. They send the repo’s address to the Hub. The Hub keeps the exact commit that was sent.
+3. A program checks the files: their form, their size, and that `paddock.json` and a plugin’s own header say the same.
+4. A person looks at it. For a plugin that means its code, its scripts and what it asks for.
+5. Said yes to? Then that version is signed, and the Hub keeps a copy of its files.
+
+A new version goes the same way again. More in [how review works](../review/).
+
+> Note: Steps 2 to 4 are for other people’s items. Signing in and sending aren’t open yet, so all items on the Hub today are Paddock’s own.
+
+## What is on the Hub
+The Hub is a public repo on GitHub with plain files, [craftpip/paddock-hub](https://github.com/craftpip/paddock-hub). This website and Paddock read them from there:
+
+- `index.json` is the listing: each item with its author, version, permissions, files and their sums
+- `items/<author>/<id>/<version>/` has the files of that version
+- a signature for each item, made with a key that isn’t in the repo
+
+An item’s full name is its author and its `id`, such as `craftpip/harbour`.
+
+## How Paddock checks an item
+Before it adds anything from the Hub, your Paddock server:
+
+1. gets the listing, and the files that belong to the item
+2. checks the item’s Ed25519 signature with the Hub’s public key, which is built into Paddock
+3. checks the size and the SHA-256 sum of each file against what was signed
+4. checks that `paddock.json` says the same as the listing
+5. checks the item’s file itself, as it does for one from your own folder
+
+If any of these is wrong, nothing is installed. So somebody who could change the repo or the website, or sits between you and it, still can’t slip you another file. They would need the key that signs, and that stays on the computer of the Hub’s owner.
+
+## What each kind can do
+
+| Kind | What it is | What it can do |
+|---|---|---|
+| Theme | 28 colours | Change how Paddock looks. Nothing else |
+| Effect | Up to 6 still patterns | Lie over the terminal. Nothing else |
+| Bubble | Up to 40 flat shapes | Be drawn while you talk. Nothing else |
+| Plugin | A program in one file | What you agreed to, and nothing more |
+
+A plugin runs in a closed-off page. It can’t reach Paddock’s page, your sign-in, cookies or your home network. Each thing it asks for goes to Paddock’s server, which checks it against what you agreed to. [All permissions](../permissions/).
+
+> Warning: A review lowers the risk. It doesn’t prove that a plugin is safe. A plugin that may run scripts or type in your terminals can do there all that you can. Add one only if you trust where it comes from.
+
+## When something turns out to be bad
+The Hub takes the item off. Every Paddock looks at the listing every 6 hours, a minute after it starts, and whenever you open the Hub. If something you have was taken off, Paddock:
+
+- switches it off on all your devices
+- tells you once, with the reason: “… was switched off”
+- keeps it in **Installed** with a red border, where you can remove it
+
+It can’t be turned on again. Found something yourself? Use **Report this item** on its page.
+
+## What the Hub learns about you
+- The website has no tracking. It and the Hub’s files come from GitHub, and nothing comes from anywhere else. Its search runs in your browser.
+- Paddock’s server gets the listing and the files. It doesn’t send which items you have.
+- GitHub’s servers see the address a request comes from, as every website does.
+
+## What it costs
+Nothing. All items are free, and each has a licence that lets others share copies. Sponsors get no better place in the lists and no easier review.
+
+
+# Install, update and remove
+
+How to add something from the Hub, from a folder or from GitHub, keep it up to date, and take it away.
+
+What you need first: Paddock, and being signed in to it. Nothing else has to be installed.
+
+> Warning: Plugins and the Paddock Hub window are not in the public version of Paddock yet. They come with the next one. The website and the makers work already, and you can read and prepare everything here. The buttons named on this page aren’t in your Paddock until then.
+
+## Install something from the Hub
+1. In Paddock, open **Settings**, **Look**, **Paddock Hub**.
+2. Pick **Themes**, **Effects**, **Bubbles** or **Plugins**, or type a word in the search field.
+3. Press an item. You see its pictures, its version, its author and its licence. For a plugin you also see **Permissions it needs**.
+4. Press **Install**. Paddock gets the files and checks them.
+5. For a plugin, read what it asks for. Does it bring scripts? Open each to read it, and tick the devices it may run on. Then press **Add plugin**.
+6. For a theme, an effect or a bubble, press **Use**.
+
+Plugins are also reached from **Settings**, **General**, **Paddock**, **Plugins**, and bubbles from the settings of the voice bubble.
+
+> Tip: The themes marked “Comes with Paddock” are there already. For them the button says **Use** at once.
+
+### Where it is then
+What you install is on all your devices: every browser that is signed in to the same Paddock gets it by itself. A theme, an effect and a bubble are then also in their own lists in **Settings**.
+
+You can have up to 200 items, and 40 of them can be plugins.
+
+## Install from a folder or from GitHub
+This is for your own work, and for items that aren’t on the Hub. The folder needs a [paddock.json](../paddock-json/).
+
+1. Open **Settings**, **Look**, **Paddock Hub**, then **Installed**.
+2. Under **Install your own**, type where it is:
+   - a folder on one of your devices, such as `~/harbour`. Choose the device beside the button
+   - or an address on GitHub, such as `https://github.com/author/repo`. For an item inside a folder, open that folder on GitHub and copy its address: `https://github.com/author/repo/tree/main/harbour`
+3. Press **Install**.
+
+Paddock says **Not reviewed**, because nobody at the Hub has looked at it. The files are checked for their form and size just the same.
+
+> Warning: Anybody can put a plugin on GitHub. Read its code before you add one that nobody has reviewed, or ask somebody who can.
+
+## Update
+Nothing changes by itself. When the Hub has a newer version of something you have, **Installed** shows how many, for example “Installed (2)”.
+
+1. Open the item in **Installed**.
+2. Press **Update**.
+3. Does a plugin ask for something new, or has a script changed? Then Paddock shows you exactly that, and asks. Otherwise it is updated at once.
+
+For an item from a folder or from GitHub, **Update** reads the same place again. When nothing is new there, it says: “No change: … is still version …”. For a plugin added as a single file, use **Refresh** beside it in **Plugins**.
+
+An update keeps what a plugin has saved, and the devices you ticked.
+
+## Turn off and remove
+- To stop using a theme, an effect or a bubble, press **Stop using** on its page, or choose another one.
+- To turn a plugin off for a while, use its switch in **Settings**, **General**, **Paddock**, **Plugins**. Its scripts stop too. What it saved stays.
+- To remove an item, open it in **Installed** and press **Remove**. It goes from all your devices.
+
+> Warning: Removing a plugin also deletes what it has saved, such as your notes. That can’t be undone.
+
+## Two items with the same id
+- A new version takes the place of the one before, and Paddock says so first.
+- A plugin from the Hub can’t take the place of another author’s plugin with the same `id`, because it would get all that one has saved. Remove that one first.
+
+Something else went wrong? [Troubleshooting](../troubleshooting/) has the messages.
+
+
+# Your first theme
+
+From an empty folder to your own colours in Paddock, in about 40 lines of JSON.
+
+What you need first: a text editor, and a folder on a device that Paddock knows. To see it in Paddock itself you need the next version; the [theme maker](../../hub/make/theme/) shows it now.
+
+You will make a theme called Saddle room: warm, dark brown with a brass accent. In the end you have a folder with two files that Paddock can install and the Hub can list.
+
+> Tip: The [theme maker](../../hub/make/theme/) makes the same two files with colour pickers. Writing them by hand once shows you what is in them.
+
+## 1. Make the folder
+```sh
+mkdir ~/saddle-room
+```
+
+## 2. Write the colours
+A theme has 12 colours for the page and 16 for the terminal. Each is written as `#rrggbb`. Save this in the folder:
+
+```json saddle-room.json
+{
+  "theme": 1,
+  "kind": "dark",
+  "page": {
+    "bg": "#1a1512", "side": "#15110e", "bar": "#221b17", "raise": "#30261f", "line": "#43352b",
+    "text": "#efe4d6", "soft": "#cbbba8", "muted": "#a8957f",
+    "accent": "#d9a441", "good": "#9dbb6f", "warn": "#e6c07a", "bad": "#e8836b"
+  },
+  "term": {
+    "black": "#3a2e26", "red": "#e8836b", "green": "#9dbb6f", "yellow": "#e0b75c",
+    "blue": "#86aecb", "magenta": "#cf9bb5", "cyan": "#7fc0ab", "white": "#d8c9b6",
+    "brightBlack": "#8c7a68", "brightRed": "#f2a08c", "brightGreen": "#b6d08c", "brightYellow": "#eed08a",
+    "brightBlue": "#a8c8df", "brightMagenta": "#e0b8cb", "brightCyan": "#a1d6c5", "brightWhite": "#f7efe4"
+  }
+}
+```
+
+Three things are easy to get wrong:
+
+- `theme` is the number of the format, and always 1. It isn’t your version.
+- `kind` is `dark` or `light`, and the background has to fit it.
+- All 28 names have to be there, and no others. What each is for is in the [theme file](../themes/).
+
+## 3. Say what it is
+Every item has a `paddock.json` beside it:
+
+```json paddock.json
+{
+  "paddock": 1,
+  "type": "theme",
+  "id": "saddle-room",
+  "name": "Saddle room",
+  "version": "1.0.0",
+  "about": "Warm, dark brown, with a brass accent.",
+  "file": "saddle-room.json",
+  "licence": "MIT",
+  "tags": ["dark", "warm"]
+}
+```
+
+`id` is the name Paddock knows the theme by. Pick it well: it never changes. All the fields are in the [paddock.json reference](../paddock-json/).
+
+## 4. Look at it
+1. Open the [theme maker](../../hub/make/theme/) and press **Open a file**. Choose `saddle-room.json`.
+2. You see Paddock in your colours. Under **Checks** it says what can’t be read well.
+
+Try a mistake: give `muted` the colour `#5f5347`. The check then says:
+
+```text
+“muted” is 2.4:1 on “bg”. It needs 4.5:1.
+```
+
+That is the contrast between two colours. 1:1 is the same colour, 21:1 is black on white. The maker offers the nearest colour that passes.
+
+## 5. Add it to Paddock
+1. Open **Settings**, **Look**, **Paddock Hub**, then **Installed**.
+2. Under **Install your own**, type `~/saddle-room` and choose the device the folder is on.
+3. Press **Install**, say yes, then press **Use**.
+
+Your Paddock is brown now, on all your devices.
+
+## 6. Change it
+1. Change a colour in `saddle-room.json`.
+2. Give `version` in `paddock.json` a higher number, such as `1.0.1`.
+3. Open the theme in **Installed** and press **Update**.
+
+> Note: Paddock itself installs a theme whose colours are hard to read: it is your eyes. The Hub doesn’t list one. The limits are under [what the Hub checks](../themes/#what-the-hub-checks).
+
+## Next
+- [Share it on the Hub](../sharing/)
+- [The theme file](../themes/), with what each colour is for
+
+
+# Your first effect
+
+A pattern over the terminal, from one line to a finished item.
+
+What you need first: a text editor, and a folder on a device that Paddock knows. To see it over a real terminal you need the next version of Paddock.
+
+You will make Graph paper: a fine grid with a stronger one over it, in the colours of whatever theme is in use.
+
+## 1. Begin with one layer
+```sh
+mkdir ~/graph-paper
+```
+
+An effect is a list of layers. Each is one pattern in one colour. Save this in the folder:
+
+```json graph-paper.json
+{
+  "effect": 1,
+  "layers": [
+    { "colour": "text", "alpha": 0.04, "pattern": "grid", "size": 16, "width": 1 }
+  ]
+}
+```
+
+Read it like this: a `grid` in the theme’s `text` colour, 4% solid, with a line of 1 pixel every 16 pixels.
+
+## 2. Say what it is
+```json paddock.json
+{
+  "paddock": 1,
+  "type": "effect",
+  "id": "graph-paper",
+  "name": "Graph paper",
+  "version": "1.0.0",
+  "about": "A fine grid, with a stronger line every fifth.",
+  "file": "graph-paper.json",
+  "licence": "MIT",
+  "tags": ["grid", "calm"]
+}
+```
+
+## 3. Add it to Paddock
+1. Open **Settings**, **Look**, **Paddock Hub**, then **Installed**.
+2. Under **Install your own**, type `~/graph-paper`, choose the device and press **Install**.
+3. Press **Use**. The grid lies over every terminal.
+4. How strong it looks, you set in **Settings**, **Look**, **Effect over the terminal**, with **Strength**: 20% to 150%.
+
+## 4. Add a second layer
+The first layer is at the bottom. This puts a wider grid in the accent colour over it:
+
+```json graph-paper.json
+{
+  "effect": 1,
+  "layers": [
+    { "colour": "text", "alpha": 0.04, "pattern": "grid", "size": 16, "width": 1 },
+    { "colour": "accent", "alpha": 0.07, "pattern": "grid", "size": 80, "width": 1 }
+  ]
+}
+```
+
+Give `version` in `paddock.json` the number `1.1.0`. Then open the effect in **Installed** and press **Update**.
+
+## 5. Try it in two themes
+The names `text` and `accent` are colours of the theme, so the grid fits each of them. Look at it in a dark and in a light theme. Can you still read small text easily? If not, lower `alpha`.
+
+> Tip: For a pattern that lies over every line of text, stay below an `alpha` of 0.15.
+
+## Next
+- [Share it on the Hub](../sharing/)
+- [The effect file](../effects/), with all patterns and limits
+
+
+# Your first bubble
+
+A lamp over the sea that grows with your voice, built shape by shape.
+
+What you need first: a text editor or the [bubble maker](../../hub/make/bubble/). You see it move in the maker. In Paddock itself you need the next version, and voice set up as in [Using Paddock](../start/#talk-instead-of-typing).
+
+The bubble is what you look at while you talk with an agent. You will make Night swim: a lamp over two waves. The lamp grows while you speak and the water rises. While the agent works, the lamp turns into a line that goes round.
+
+## 1. Make the folder
+```sh
+mkdir ~/night-swim
+```
+
+## 2. Draw it
+The bubble is a circle with a radius of 1, and `[0, 0]` is its middle. The first number goes to the right, the second down. The first layer is at the back.
+
+```json night-swim.json
+{
+  "bubble": 1,
+  "back": "raise",
+  "layers": [
+    { "shape": "circle", "at": [0, -0.35], "r": 0.22, "fill": "warn",
+      "in": ["waits", "hears", "speaks"],
+      "move": { "scale": [{ "by": "level", "times": 0.6 }] } },
+
+    { "shape": "path", "points": [[-0.18, -0.35], [0.18, -0.35]], "open": true, "line": "text", "width": 0.06,
+      "in": ["works"],
+      "move": { "turn": [{ "by": "time", "times": 120 }] } },
+
+    { "shape": "water", "at": [0, 0.15], "fill": "accent",
+      "waves": [{ "high": 0.05, "long": 1.6, "speed": 0.3 }],
+      "move": { "y": [{ "by": "level", "times": -0.35 }] } },
+
+    { "shape": "water", "at": [0, 0.4], "fill": "#2f6f8f",
+      "waves": [{ "high": 0.06, "long": 1.1, "speed": -0.25 }],
+      "move": { "y": [{ "by": "level", "times": -0.2 }] } }
+  ]
+}
+```
+
+## 3. Read what it does
+- The lamp is a circle. Its `move` says: make it bigger by 0.6 times how loud the voice is. `in` keeps it away while the agent works.
+- The line is there only while the agent works. It turns 120 degrees each second.
+- The water in front rises by 0.35 when it is loud. Up is a smaller number, so `times` is below 0.
+- The second wave has a colour of its own, `#2f6f8f`, and runs the other way, because its `speed` is below 0.
+
+`water` keeps level by itself when the phone is tilted.
+
+## 4. See it move
+Open the [bubble maker](../../hub/make/bubble/), press **Open a file** and choose `night-swim.json`. There you can:
+
+- make it loud and quiet
+- tilt it, and look at it from above and below
+- switch between waiting, hearing, working and speaking
+
+The maker also says what is missing, for example that nothing is drawn while it works.
+
+## 5. Say what it is
+```json paddock.json
+{
+  "paddock": 1,
+  "type": "bubble",
+  "id": "night-swim",
+  "name": "Night swim",
+  "version": "1.0.0",
+  "about": "A lamp over the sea. It grows while you speak, and the water rises.",
+  "file": "night-swim.json",
+  "licence": "MIT",
+  "tags": ["water", "calm"]
+}
+```
+
+## 6. Add it to Paddock
+1. Open **Settings**, **Look**, **Paddock Hub**, then **Installed**.
+2. Under **Install your own**, type `~/night-swim`, choose the device and press **Install**.
+3. Press **Use**, and talk.
+
+> Note: Muted and “not ready” are drawn by Paddock itself, over any bubble. You needn’t draw them, and can’t hide them.
+
+## Next
+- [Share it on the Hub](../sharing/)
+- [The bubble file](../bubbles/), with every shape and movement
+
+
+# Your first plugin
+
+A plugin that shows which agents wait for you, in four small steps.
+
+What you need first: a little JavaScript, a text editor, and a version of Paddock with plugins: the next one. No build step and no other program.
+
+A plugin is one JavaScript file. You will make Waiting: it counts in the status bar how many agents ask you something, and lists them in a panel. A press on one brings its tab to the front.
+
+> Tip: You can also let a coding agent write a plugin. Give it the address of [the plugin guide as text](../plugins/index.txt) and say what you want. Doing one yourself first makes it easier to read what it wrote.
+
+## 1. The smallest plugin
+A plugin begins with a comment that says what it is, in JSON. Below that comes its code. Everything it does with Paddock goes through the object `paddock`.
+
+```sh
+mkdir -p ~/paddock-plugins/waiting
+```
+
+```js waiting.js
+/* paddock-plugin
+{ "id": "waiting", "name": "Waiting", "version": "0.1.0", "api": 2, "by": "Your name",
+  "about": "Shows which agents wait for an answer." } */
+
+paddock.command({ id: 'hi', title: 'Say hello', run: () => paddock.toast('Hello') });
+```
+
+Save it as `~/paddock-plugins/waiting/waiting.js`.
+
+## 2. Add it
+1. In Paddock, open **Settings**, **General**, **Paddock**, **Plugins**.
+2. Under **Your own**, type `~/paddock-plugins/waiting/waiting.js`. That is a path on the device of the tab in front.
+3. Press **Add**. Paddock shows what it asks for: **None**. Press **Add plugin**.
+4. Press `Ctrl+P` and type `hello`. Press the command, and “Waiting: Hello” comes up.
+
+## 3. Ask for what it needs
+To know which agents wait, the plugin has to see your tabs. That is the permission `tabs`. Put the whole plugin in place of the first one:
+
+```js waiting.js
+/* paddock-plugin
+{ "id": "waiting", "name": "Waiting", "version": "1.0.0", "api": 2, "by": "Your name",
+  "about": "Shows which agents wait for an answer.", "may": ["tabs"] } */
+
+const list = document.createElement('div');
+document.body.append(list); // document.body is the plugin's own panel
+
+const count = paddock.status({ id: 'count', text: '0 waiting', title: 'Show who waits', run: open });
+paddock.command({ id: 'open', title: 'Waiting', hint: 'Agents that ask something', run: open });
+
+async function open() {
+  await draw();
+  await paddock.panel.open('Waiting');
+}
+
+async function draw() {
+  const waiting = (await paddock.tabs()).filter((tab) => tab.asks);
+  count.set({ text: `${waiting.length} waiting` });
+  list.replaceChildren(...waiting.map(row));
+  if (!waiting.length) list.textContent = 'Nobody waits for you.';
+}
+
+function row(tab) {
+  const button = document.createElement('button');
+  button.style.cssText = 'display:block;width:100%;margin-bottom:8px;text-align:left';
+  button.textContent = `${tab.name}, on ${tab.deviceName}`; // textContent, never innerHTML
+  button.onclick = () => paddock.show(tab.id);
+  return button;
+}
+
+paddock.on('asks', draw);  // an agent asks something
+paddock.on('front', draw); // another tab came to the front
+setInterval(draw, 10000);  // and every 10 seconds, for what was answered meanwhile
+draw();
+```
+
+What is new in it:
+
+- `"may": ["tabs"]` in the header. Without it, `paddock.tabs()` fails with “This plugin may not do that: add "tabs" to "may".”
+- `paddock.status` puts a text in the status bar. What it returns can change it later, with `set`.
+- `paddock.panel.open` shows the plugin’s own page as a tab in the panel at the right.
+- `paddock.on` calls your function when something happens.
+
+> Warning: Names of tabs, and everything from a terminal or the internet, can hold anything. Put them in the page with `textContent`, never with `innerHTML`.
+
+## 4. Update it
+Save the file, then press **Refresh** beside the plugin in **Plugins**. Because the new version asks for something, Paddock shows that and waits for your yes.
+
+Now let an agent ask you something. The status bar says “1 waiting”. On a phone there is no status bar: open Waiting with the command.
+
+## 5. Make it an item
+To install it as others will, and to share it later, it needs a `paddock.json` beside it. `why` says for each permission why you need it:
+
+```json paddock.json
+{
+  "paddock": 1,
+  "type": "plugin",
+  "id": "waiting",
+  "name": "Waiting",
+  "version": "1.0.0",
+  "about": "Shows which agents wait for an answer.",
+  "file": "waiting.js",
+  "licence": "MIT",
+  "tags": ["agents"],
+  "why": { "tabs": "To see which agents ask something, and to bring that tab to the front." }
+}
+```
+
+`id` and `version` have to be the same as in the plugin’s header. Then give the folder `~/paddock-plugins/waiting` under **Install your own**, as in [testing at home](../testing/).
+
+## When it doesn’t work
+- Open **Plugins**. A mistake in the code is shown there: “Something went wrong in it: …”.
+- Nothing there? Open the browser’s own console. The plugin is a page of its own inside Paddock’s page.
+- Each refused call is an error with a `message` that says why. Catch it where that can happen.
+
+## Next
+- [The plugin API](../api/), call by call
+- [Scripts and jobs](../scripts/), for a plugin that reads something on your devices
+- [Permissions](../permissions/), and which one to take
+
+
+# Testing at home
+
+How to try an item the way others will get it, and what to look at before you share it.
+
+What you need first: a folder with the item’s file and its [paddock.json](../paddock-json/).
+
+> Warning: Plugins and the Paddock Hub window are not in the public version of Paddock yet. They come with the next one. The website and the makers work already, and you can read and prepare everything here. The buttons named on this page aren’t in your Paddock until then.
+
+## Install it from its folder
+1. Open **Settings**, **Look**, **Paddock Hub**, then **Installed**.
+2. Under **Install your own**, type the folder, such as `~/harbour`, and choose its device.
+3. Press **Install**.
+
+Paddock reads `paddock.json` and only the files it names. It checks them as it checks an item from the Hub, without the signature, and says what is wrong in one sentence. Each sentence is explained in the [paddock.json reference](../paddock-json/#what-paddock-says-when-something-is-wrong).
+
+## Try a change
+1. Change the file.
+2. Give `version` a higher number in `paddock.json`. For a plugin, give it the same number in its header.
+3. Open the item in **Installed** and press **Update**.
+
+> Tip: While you work on a plugin, adding the single file is quicker: **Settings**, **General**, **Paddock**, **Plugins**, **Your own**. Then **Refresh** reads it again. Install the folder at the end.
+
+## Try it from GitHub
+Push the folder to a public repo and give its address in place of the folder. This finds what a folder on your own computer hides: a file you forgot to commit, a wrong branch, a repo that isn’t public.
+
+Paddock asks GitHub for the newest commit of the branch, and gets all files at that commit. Without an account, GitHub allows a limited number of requests an hour. When they are used up, Paddock says: “GitHub wants no more requests from here for now. Try again in an hour.”
+
+## Check it before you share it
+
+### A theme
+- The [theme maker](../../hub/make/theme/) checks it as strictly as the Hub does. Paddock itself doesn’t check contrast.
+- Look at a terminal with coloured output, at **Settings**, and at a tab that glows.
+
+### An effect
+- Read a page of small text with it, in a dark and in a light theme, with **Strength** at 100%.
+
+### A bubble
+- Look at each state: waiting, hearing, working, speaking.
+- Look from the side, from above and from below, and at the size of a thumbnail.
+
+### A plugin
+- On a phone, or in a window 360 pixels wide. There is no status bar there, so is everything reached by a command or the panel?
+- In a dark and in a light theme
+- With Paddock open in two browsers at once: the plugin then runs twice
+- With a device switched off
+- Turned off and on again, and after a reload of the page
+- With nothing saved yet, as on the first day
+
+## Test without touching your own Paddock
+You can run a second Paddock from its source, with data of its own. In Paddock’s folder:
+
+```sh
+node scripts/own.js bash
+```
+
+Everything started in that shell has its own temporary folder and its own tmux server. Both are deleted when the shell ends. It needs the source and a built server, so it is meant for people who work on Paddock itself.
+
+## Next
+[Share it on the Hub](../sharing/)
+
+
+# Sharing on the Hub
+
+What has to be in the repo, how you will send it, and how a new version gets out.
+
+What you need first: an item that works from its folder ([testing at home](../testing/)), and a GitHub account.
+
+> Warning: Signing in on the Hub and publishing aren’t open yet. The [publish page](../../hub/publish/) says so until they are. What is under “Get ready” you can do today.
+
+Your work stays in your own GitHub repo. The Hub lists it after a person has looked at it, and keeps a copy of each version it approved.
+
+## Get ready
+
+### 1. The folder
+Put these in one folder, or in the top folder of a repo:
+
+- the item’s file: `.json` for a theme, an effect or a bubble, `.js` for a plugin
+- [`paddock.json`](../paddock-json/), which says what it is
+- a `LICENSE`, if you have one. It goes along to everybody who installs the item
+- pictures, if you want. A theme, an effect and a bubble get a preview from the Hub. For a plugin, `screenshots` are all that people see of it
+
+The [theme maker](../../hub/make/theme/) and the [bubble maker](../../hub/make/bubble/) give you a folder with the first two in it.
+
+### 2. A licence
+The Hub keeps copies and gives them to others, so the licence has to allow that. It is one of these, by its SPDX name: `MIT`, `MIT-0`, `ISC`, `0BSD`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`, `MPL-2.0`, `Zlib`, `Unlicense`, `BSL-1.0`, `CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, `LGPL-2.1-only`, `LGPL-2.1-or-later`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `GPL-2.0-only`, `GPL-2.0-or-later`, `GPL-3.0-only`, `GPL-3.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later` and `EUPL-1.2`.
+
+Is your item based on somebody else’s? Say so in `about`, and check that their licence allows it.
+
+### 3. What doesn’t belong in the repo
+Everything in a public repo can be read by everybody, older versions too. Leave out keys, passwords, addresses of your network and names of your devices. Look at your screenshots as well.
+
+### 4. Put it on GitHub
+```sh
+cd ~/harbour
+git init
+git add .
+git commit -m "Harbour 1.0.0"
+```
+
+Then make a public repo on GitHub and push to it. Try it once from there: give its address under **Install your own**.
+
+## Send it
+This is how it goes when publishing is open.
+
+1. Press **Publish** on the item in Paddock, which opens the [publish page](../../hub/publish/), or open that page yourself. Paddock sends nothing by itself.
+2. Sign in with GitHub. The Hub only reads who you are. It gets no right to change anything.
+3. Give the repo’s address. For an item in a folder of it, open that folder on GitHub and copy its address.
+
+The repo has to belong to your account, or to an organisation where you may write to it. The Hub reads the newest commit of the repo’s own branch, checks the files, and tells you at once when something isn’t in order. Then it waits for a person.
+
+You see one of three states on the page:
+
+| State | What it means |
+|---|---|
+| In review | It waits for a person to look at it |
+| Published | It is on the Hub, and everybody can install it |
+| Needs a change | You are told what has to change. Change it, give it a new version, and send it again |
+
+[How review works](../review/) has the details.
+
+## A new version
+1. Change your files.
+2. Give `version` a higher number in `paddock.json`, and the same number in a plugin’s header. A number that is on the Hub can’t be used twice.
+3. Push, and send the address again.
+
+People keep the version they have until the new one is approved. Then Paddock offers them the update. `id` and `type` stay as they are for good.
+
+## Your name on the Hub
+An item’s full name is your GitHub login and its `id`, such as `author/harbour`. It begins with the login of your first sign-in and stays, also when you change your login at GitHub later.
+
+
+# How review works
+
+What is checked by a program, what a person looks at, and why an item is refused or taken off.
+
+> Note: Sending items isn’t open yet. This is how it is built, so that you know what to expect.
+
+## What happens to what you send
+1. The Hub reads your repo at its newest commit, and keeps the number of that commit. Only that commit is reviewed. What you push later isn’t looked at until you send it again.
+2. A program checks the form of everything: `paddock.json`, the item’s file, the plugin’s header. When something is wrong, you see the list at once, and nothing waits.
+3. On the computer of the Hub’s owner, the files are fetched again at that commit. Nothing of them is run or installed. The full check is made once more, now also with the other items on the Hub, for example whether a theme is nearly the same as another.
+4. A person reads the result, and the files. For a new version they also see what changed since the last one, and which permissions are new.
+5. With a yes, the item is signed and added to the listing. You see “Published” after it is online.
+
+There is no promise of how long that takes.
+
+## What a person looks at
+- Does it do what `about` says, and nothing else?
+- For a plugin: what each permission is used for. Could it do with less?
+- For a plugin: each script, line by line, and each host it reaches
+- Can the code be read? Code that was made unreadable, or that loads other code from the internet, can’t be reviewed.
+- Is it the author’s own work, or does it say whose it is?
+- Can the pictures, the name and the text be shown to everybody?
+
+## Why an item is refused
+| Reason | What to do |
+|---|---|
+| A file doesn’t pass the checks | The message says which field. See [paddock.json](../paddock-json/#what-the-hub-says-when-something-is-wrong) |
+| It asks for more than it needs | Take the smaller permission, such as `tabs:own` in place of `type`, and say in `why` what it is for |
+| `why` doesn’t explain it | Write what the user gets from it, not what the permission is called |
+| What it does can’t be seen from its code | Publish the readable code |
+| It is somebody else’s work | Say so in `about`, and use a licence that fits theirs |
+| It pretends to come from a company | Give it a name of its own |
+| A theme can hardly be read, or is nearly the same as another | See [what the Hub checks](../themes/#what-the-hub-checks) |
+| It does harm, or hides what it does | It isn’t taken |
+
+“Needs a change” isn’t the end: change it, give it a higher `version`, and send it again.
+
+## Why an item is taken off
+When something bad is found later, or an author may not share what they shared, the Hub takes the item off. The reason is one sentence, which everybody who has the item sees. Paddock switches it off on their devices. An item that was taken off for good can’t be sent again.
+
+## What a review doesn’t do
+It is one person reading code. It can miss something. That is why Paddock shows the permissions and the scripts to you as well, and why a plugin can only do what you agreed to. Read [running it safely](../safe/).
+
+## Report something
+Each item’s page has **Report this item**. Use it when an item does harm, isn’t the author’s own work, or doesn’t do what it says.
+
+
+# paddock.json
+
+Every field of the file that describes an item, its limits, and what each message means.
+
+Each item is a folder with a `paddock.json` in it. Paddock reads it when it installs the item, and the Hub when it is sent.
+
+## The whole file
+A theme, an effect and a bubble need this much:
+
+```json paddock.json
+{
+  "paddock": 1,
+  "type": "theme",
+  "id": "harbour",
+  "name": "Harbour",
+  "version": "1.0.0",
+  "about": "Dark blue, with the orange of a harbour lamp.",
+  "file": "harbour.json",
+  "licence": "MIT"
+}
+```
+
+A plugin with everything in it:
+
+```json paddock.json
+{
+  "paddock": 1,
+  "type": "plugin",
+  "id": "disk-watch",
+  "name": "Disk watch",
+  "version": "1.2.0",
+  "about": "How full the disks of your devices are.",
+  "file": "disk-watch.js",
+  "licence": "MIT",
+  "icon": "icon.png",
+  "screenshots": ["pictures/panel.png", "pictures/phone.webp"],
+  "tags": ["devices", "disk"],
+  "needs": "0.1.0",
+  "why": {
+    "devices": "To show the name of each device.",
+    "run": "To read how full its disk is."
+  }
+}
+```
+
+It is plain JSON in UTF-8, 64 KB at most: no comments, and no comma after the last entry. A name that isn’t listed here is refused, so a typing mistake is found at once.
+
+## Fields that have to be there
+| Field | What it is | Limits |
+|---|---|---|
+| `paddock` | The number of this format | Always `1` |
+| `type` | What kind of item it is | `theme`, `effect`, `bubble` or `plugin` |
+| `id` | Its short name. It never changes | 2 to 40 small letters, digits and dashes. A plugin’s begins with a letter |
+| `name` | What people see | 1 to 40 letters, on one line |
+| `version` | The number of this version | Three numbers, such as `1.2.3`. No zeros in front, and nothing behind, such as `-beta` |
+| `about` | One line on what it is | 1 to 160 letters |
+| `file` | The item’s own file | A path inside the folder. Ends in `.json`, for a plugin in `.js`. 1 MB at most, a bubble 64 KB |
+| `licence` | The SPDX name of its licence | Written with a c. On the Hub, one of [these](#licences) |
+
+## Fields that can be left out
+| Field | What it is | Limits |
+|---|---|---|
+| `icon` | A small picture | PNG or WebP, 256 KB at most |
+| `screenshots` | Pictures of it, the best one first | Up to 6 different PNG or WebP files, 1 MB each |
+| `tags` | Words to find it by | Up to 5. On the Hub: small letters, digits, spaces and dashes, 24 letters at most, each word once |
+| `needs` | The oldest version of Paddock it works with | Three numbers, such as `0.1.0` |
+| `why` | Why a plugin needs each permission | Only for plugins. One sentence each, 200 letters at most |
+
+### why
+A plugin’s permissions are read from its own header, never from here. `why` has one sentence for each of them, under the same name. For the internet there is either one entry for all hosts, or one for each:
+
+```json
+"why": {
+  "type": "It sends the prompt you tap to the tab in front.",
+  "internet": "It reads the weather."
+}
+```
+
+```json
+"why": {
+  "api.github.com": "To read how many issues are open.",
+  "api.open-meteo.com": "To read the weather."
+}
+```
+
+The user reads these sentences beside the permissions before they agree. Write what they get from it.
+
+### Paths
+- They are inside the folder: no `..`, and no `/` in front.
+- The Hub takes only letters without accents, digits, dots, dashes and underscores in them, and no name that begins with a dot.
+- A link in the folder may only lead to another file in the folder.
+
+### Licences
+On the Hub the licence has to let others share copies. These are taken: `MIT`, `MIT-0`, `ISC`, `0BSD`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`, `MPL-2.0`, `Zlib`, `Unlicense`, `BSL-1.0`, `CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, `LGPL-2.1-only`, `LGPL-2.1-or-later`, `LGPL-3.0-only`, `LGPL-3.0-or-later`, `GPL-2.0-only`, `GPL-2.0-or-later`, `GPL-3.0-only`, `GPL-3.0-or-later`, `AGPL-3.0-only`, `AGPL-3.0-or-later` and `EUPL-1.2`.
+
+Paddock itself takes any SPDX name for an item from your own folder.
+
+## A plugin says some things twice
+A plugin also has a header in its own file. `id` and `version` must be the same in both. `name` and `about` may differ, but why should they?
+
+## What Paddock says when something is wrong
+These come up when you install a folder, a GitHub address or an item from the Hub. Nothing is installed then.
+
+| Message | What to do |
+|---|---|
+| paddock.json isn’t valid JSON. | Look for a missing comma, a comma too many, or curly quotes in place of `"` |
+| paddock.json has “…”, which this Paddock doesn’t know. | Correct the name, or take it out. “license” is a common one: here it is `licence` |
+| “paddock” in paddock.json must be 1. Another number is for another version of Paddock. | Write `1`. It isn’t the version of your item |
+| “type” in paddock.json must be one of: theme, effect, bubble, plugin. | One of the four, in small letters |
+| “id” in paddock.json must be 2 to 40 small letters, digits or dashes. | No capitals, spaces or underscores |
+| “version” in paddock.json must be three numbers, such as 1.0.0. | `1.0` has one too few, `v1.0.0` a letter too many |
+| “about” in paddock.json must have 1 to 160 letters, on one line. | Shorten it. The details belong in the repo’s README |
+| “file” in paddock.json must be a path inside its folder, without “..” or a / in front. | Put the file beside `paddock.json` and write only its name |
+| “file” of a theme must end in .json. | For a plugin, in `.js` |
+| “licence” in paddock.json must be an SPDX name, such as MIT. | “MIT License” isn’t one, `MIT` is |
+| “needs” in paddock.json must be a version of Paddock, such as 0.5.0. | Three numbers, without “>=” |
+| This needs Paddock … or newer. Yours is …. | Update Paddock, or lower `needs` if it works with yours |
+| Only a plugin has “why” in paddock.json. | Take `why` out |
+| “why” in paddock.json must say why the plugin needs “…”. | Add a sentence under that name |
+| “why” in paddock.json must say why the plugin uses the internet, under “internet” or “…”. | Add one of the two |
+| “why” in paddock.json is about “…”, which the plugin doesn’t ask for. | Take that sentence out, or ask for the permission in the header |
+| The plugin’s own “version” is “…”, and in paddock.json it is “…”. They must be the same. | Change the older one |
+| … isn’t a PNG or WebP picture. | Save it again as PNG or WebP. A new ending isn’t enough |
+| There is no such folder on …. | Check the path and the device you chose |
+| … isn’t in that folder. | A file named in `paddock.json` is missing, or `paddock.json` itself |
+| … is a link out of the folder. | Put the file itself in the folder |
+| … is too large. | See the limits above |
+| There is something else now: …. | The folder holds another item than the one you update. Install it as a new one |
+
+## What the Hub says when something is wrong
+The Hub checks the same and a little more, because others get what it lists.
+
+| What | More than Paddock asks for |
+|---|---|
+| Licence | One that lets others share copies |
+| Paths | Plain letters only, see [paths](#paths) |
+| Tags | Small letters, 24 at most, none twice |
+| Themes | Contrast, colours that can be told apart, and not nearly the same as another |
+| Version | Not one that is on the Hub already: “… is on the Hub already. Give “version” a higher number.” |
+| Type | An `id` can’t become another type later |
+
+## Read it from a program
+[FORMAT.md](https://github.com/craftpip/paddock-hub/blob/main/FORMAT.md) has the formats as they are agreed between Paddock and the Hub, the listing and its signatures included.
+
+
+# The theme file
+
+The 28 colours of a theme, where you see each, and what the Hub checks.
+
+A theme is one JSON file with 28 colours. New to this? Begin with [your first theme](../first-theme/), or with the [theme maker](../../hub/make/theme/), which shows Paddock in your colours and gives you the finished folder.
+
+## The file
+```json harbour.json
+{ "theme": 1, "kind": "dark",
+  "page": { "bg": "#101c26", "side": "#0c161f", "bar": "#15242f", "raise": "#1d3040", "line": "#2a4257", "text": "#dce7ec", "soft": "#b2c4ce", "muted": "#8aa1ae",
+    "accent": "#e9a66b", "good": "#86c5a0", "warn": "#e8cf86", "bad": "#ec8f82" },
+  "term": { "black": "#2a4050", "red": "#ec8f82", "green": "#86c5a0", "yellow": "#e8cf86", "blue": "#7fb4dc", "magenta": "#c6a3d8", "cyan": "#7cc8cc", "white": "#d3dfe5",
+    "brightBlack": "#6d8797", "brightRed": "#f4ab9f", "brightGreen": "#a2d6b8", "brightYellow": "#f1dea6", "brightBlue": "#9fc8e7", "brightMagenta": "#d8bde5", "brightCyan": "#9ddadc", "brightWhite": "#f0f6f8" } }
+```
+
+| Name | What it is |
+|---|---|
+| `theme` | The number of this format, always `1` |
+| `kind` | `dark` or `light`. Paddock and its plugins use it to pick what fits, for example the text on a coloured button |
+| `page` | The 12 colours of Paddock’s own page |
+| `term` | The 16 colours of the terminal |
+
+All 28 colours have to be there, each as `#rrggbb`, and nothing else. Short forms such as `#fff`, names such as `red` and colours with transparency aren’t taken.
+
+## The page’s colours
+
+| Colour | Where you see it |
+|---|---|
+| `bg` | The page and the terminal |
+| `side` | The sidebar and the row of tabs |
+| `bar` | Menus and bars |
+| `raise` | Buttons, and what is picked |
+| `line` | Lines between parts |
+| `text`, `soft`, `muted` | The text, quieter text, and the quietest |
+| `accent` | The colour that stands out |
+| `good`, `warn`, `bad` | Went well, needs a look, went wrong |
+
+## The terminal’s colours
+Programs in a terminal pick from 16 colours by number, and you say how each looks. There is no colour for the terminal’s background or its plain text: those are `bg` and `text` of the page.
+
+| Colour | What programs often use it for |
+|---|---|
+| `red`, `brightRed` | Errors, and lines that were removed |
+| `green`, `brightGreen` | What went well, and lines that were added |
+| `yellow`, `brightYellow` | Warnings |
+| `blue`, `magenta`, `cyan` and their bright ones | Folders, links, names in code |
+| `black` | Backgrounds of marked text. The only one without a check, because it is seldom used for text |
+| `white` | Quiet text, and backgrounds |
+| `brightBlack` | Comments and hints. It is a grey, so don’t make it too dark |
+| `brightWhite` | Text that stands out |
+
+## What the Hub checks
+Paddock itself installs a theme whose colours are hard to read. The Hub doesn’t list it. The theme maker checks the same.
+
+The numbers are contrast, as in the web’s own rules (WCAG): 1:1 is the same colour, 21:1 is black on white.
+
+- `text` is at least 7:1 on `bg`, and 4.5:1 on `side`, `bar` and `raise`
+- `soft`, `muted`, `accent`, `good`, `warn` and `bad` are at least 4.5:1 on `bg`, and 3:1 on `side`, `bar` and `raise`
+- `red` to `cyan` are at least 4.5:1 on `bg`, their bright ones 3:1, `white` and `brightBlack` 2.5:1
+- Red and green can be told apart, and so can any two of the six: at least 0.05 and 0.04 in the OKLab colour space
+- A dark theme has a dark background, a light one a light background
+- It isn’t nearly the same as one that is on the Hub already
+
+| Message | What to do |
+|---|---|
+| “muted” is 2.4:1 on “bg”. It needs 4.5:1. | Make it lighter in a dark theme, darker in a light one. The maker offers the nearest colour that passes |
+| “red” and “green” can hardly be told apart (…). | Move one of them to another hue, or make one clearly lighter |
+| This theme says it is dark, but its background is light. | Change `kind` |
+| It is nearly the same as “…”. | Look at that one. Is yours really another theme? |
+
+### What Paddock says
+| Message | What to do |
+|---|---|
+| The theme’s “kind” must be dark or light. | One of the two, in small letters |
+| The theme’s colour “…” in “…” is missing, or isn’t written as #rrggbb. | It names the colour and its group, `page` or `term` |
+
+## For people
+Publish your own work. Is it based on somebody else’s? Then say so in `about`, and check that the licence allows it. Don’t name a theme as if a company had made it.
+
+Next: [share it on the Hub](../sharing/).
+
+
+# The effect file
+
+The layers of an effect, its four patterns, and every limit.
+
+An effect is one small JSON file. It has no code and no CSS. New to this? Begin with [your first effect](../first-effect/).
+
+It has up to six layers, and each is a pattern in one colour. How strong it looks, the user chooses in **Settings**, **Look**, **Effect over the terminal**, with **Strength**.
+
+## The file
+```json soft-lines.json
+{ "effect": 1, "layers": [
+  { "colour": "accent", "alpha": 0.08, "pattern": "lines", "size": 4, "width": 1, "angle": 0 }
+] }
+```
+
+`effect` is the number of this format, always `1`. `layers` has 1 to 6 layers, and the first is at the bottom.
+
+## A layer
+| Name | What it can be |
+|---|---|
+| `colour` | One of the theme’s page colours, such as `accent` or `text`, or `#rrggbb`. With a name it fits every theme |
+| `alpha` | How solid: 0 to 0.5 |
+| `pattern` | `fill` (all of it), `lines`, `grid` or `dots` |
+| `size` | From one line or dot to the next: 2 to 200 pixels. Not needed for `fill` |
+| `width` | How thick a line is, or how wide a dot: 0.5 to 20 pixels. Not needed for `fill` |
+| `angle` | 0 to 180 degrees. At 0 the lines lie flat. May be left out |
+
+### The page’s colours by name
+`bg`, `side`, `bar`, `raise`, `line`, `text`, `soft`, `muted`, `accent`, `good`, `warn` and `bad`. [Where you see each](../themes/#the-page-s-colours).
+
+## The patterns
+
+### fill
+The whole terminal in one colour. Good to warm or cool it a little.
+
+```json warmer.json
+{ "effect": 1, "layers": [{ "colour": "#e0902a", "alpha": 0.06, "pattern": "fill" }] }
+```
+
+### lines
+Parallel lines. `angle` turns them: 0 is flat, 90 upright, 45 slanted.
+
+```json slanted.json
+{ "effect": 1, "layers": [{ "colour": "text", "alpha": 0.05, "pattern": "lines", "size": 12, "width": 1, "angle": 45 }] }
+```
+
+### grid
+Lines both ways. Where they cross, it isn’t darker.
+
+```json squared.json
+{ "effect": 1, "layers": [{ "colour": "text", "alpha": 0.05, "pattern": "grid", "size": 24, "width": 1 }] }
+```
+
+### dots
+Round dots in rows. `width` is how wide a dot is.
+
+```json dotted.json
+{ "effect": 1, "layers": [{ "colour": "accent", "alpha": 0.14, "pattern": "dots", "size": 14, "width": 2 }] }
+```
+
+## Make it pleasant
+- The text has to stay easy to read. Stay below an `alpha` of 0.15 for patterns that lie over every line.
+- Try it in a dark and in a light theme.
+- Effects that move, or that fit the letters of the font, can’t be made this way yet. The ones Paddock brings along are part of Paddock.
+
+## When something is wrong
+| Message | What to do |
+|---|---|
+| An effect has 1 to 6 layers. | Put some together, or take some out |
+| A layer’s “colour” must be the name of a page colour, or #rrggbb. | `accent` and `#e9a66b` are right, `orange` isn’t |
+| A layer’s “pattern” must be fill, lines, grid or dots. | One of the four, in small letters |
+| A layer’s “alpha” must be a number from 0 to 0.5. | A number without quotes |
+| “size” must be a number from 2 to 200. | Each pattern but `fill` needs `size` and `width` |
+
+Next: [share it on the Hub](../sharing/).
+
+
+# The bubble file
+
+Shapes, movement, states and limits of a voice bubble.
+
+The bubble is what you look at while you talk with an agent. New to this? Begin with [your first bubble](../first-bubble/), or with the [bubble maker](../../hub/make/bubble/), which has it all with sliders.
+
+A bubble is a file with shapes, never code. So the page and the apps can draw the same one, and it can do no harm.
+
+## The file
+```json buoy.json
+{ "bubble": 1, "back": "raise", "layers": [
+  { "shape": "water", "at": [0, 0.3], "waves": [{ "high": 0.06, "long": 1.7, "speed": 0.4 }], "fill": "accent",
+    "move": { "y": [{ "by": "level", "times": -0.4 }] } },
+  { "shape": "circle", "at": [0, -0.3], "r": 0.2, "fill": "warn", "in": ["hears", "speaks"] }
+] }
+```
+
+The bubble is a circle with a radius of 1, and its middle is `[0, 0]`. The first number goes to the right, the second down. Whatever is outside the circle is cut off. `back`, the colour behind everything, has to be there. The first layer is at the back.
+
+## Shapes
+| Shape | What it needs |
+|---|---|
+| `circle` | `at` and `r` |
+| `path` | `points`, 2 to 64 of them. It is closed unless `open` is true. `smooth` makes its corners round |
+| `water` | `at`, `[0, height of the surface]`, and up to 3 `waves`. It is filled down to the bottom, and keeps level when the phone is tilted |
+
+- `fill` is the colour inside, `line` the colour of the outline, `width` how thick that is. It needs at least one of the two colours. A colour is one of the theme’s page colours, such as `accent`, or `#rrggbb`. There are no gradients, shadows or blur.
+- `alpha` is how solid it is, 0 to 1.
+- A wave has three numbers: `high`, `long` from one top to the next, and `speed` in rounds a second. Below 0 it runs the other way.
+
+## How things move
+`move` has lists of terms under `x`, `y`, `turn` (degrees), `scale` and `alpha`, up to 4 in each. They are added to the shape’s own place, size or solidity. `turn` and `scale` go round the shape’s own middle.
+
+A term is `times` multiplied by what `by` says:
+
+| `by` | What it is |
+|---|---|
+| `level` | How loud the voice is, 0 to 1 |
+| `time` | Seconds |
+| `travel` | Seconds that run faster while it is loud |
+| `tilt` | The phone tilted to the side, -1 to 1 |
+| `lean` | -1 seen from below, 0 from the side, 1 from above |
+
+With `wave` it goes back and forth: `times * sin(2π * (input / wave + phase))`. `wave` is the length of one round, in seconds for `time`, and `phase`, 0 to 1, is where it begins.
+
+- Bob up and down: `"y": [{ "by": "time", "times": 0.04, "wave": 4 }]`
+- Grow with the voice: `"scale": [{ "by": "level", "times": 0.3 }]`
+- Stay upright when the phone is tilted: `"turn": [{ "by": "tilt", "times": -90 }]`
+
+## When a shape is there
+- `seen` says how visible it is from each side: `{ "side": 1, "above": 0, "below": 0.5 }`. So a boat can have one drawing from the side and another from above.
+- `in` names the states it is shown in: `waits` (not ready yet), `hears`, `works`, `speaks`. Left out, it is there in all of them.
+- Muted and “not ready” are always shown by Paddock itself, over any bubble. You can’t hide them, and needn’t draw them.
+
+## Limits
+| What | Limit |
+|---|---|
+| Layers | 1 to 40 |
+| The file | 64 KB |
+| Points of a `path` | 2 to 64 |
+| `waves` in a `water` | Up to 3 |
+| Terms in each list of `move` | Up to 4 |
+| Points and places | -10 to 10 |
+| `r` | 0 to 10 |
+| `width` | 0 to 2 |
+| `alpha`, and each side in `seen` | 0 to 1 |
+| `times` | -1000 to 1000 |
+| `wave` | 0.05 to 3600 |
+| `phase` | 0 to 1, only together with `wave` |
+| `high`, `long`, `speed` | 0 to 2, 0.05 to 20, -10 to 10 |
+
+It is drawn at most 30 times a second.
+
+## When something is wrong
+Paddock counts the layers from 1, the one at the back.
+
+| Message | What to do |
+|---|---|
+| The bubble’s “back” must be the name of a page colour, or #rrggbb. | `back` can’t be left out |
+| Layer 2: it needs “fill” or “line”. | Without a colour it can’t be seen |
+| Layer 2: a path needs 2 to 64 “points”, each two numbers. | Each point is `[x, y]` |
+| Layer 2: water needs “at”: 0 and the height of its surface. | The first number is always 0 |
+| Layer 2: “phase” goes with “wave”. | Add `wave`, or take `phase` out |
+| Nothing moves with the voice: use “level” or “travel” somewhere. | Only a hint, from the maker and the Hub |
+
+## Make it clear
+- One has to see at a glance whether it listens, works or speaks. Give each state something of its own.
+- Look at it from the side, from above and from below, and at the size of a thumbnail.
+- Let something move with `level` or `travel`, or nobody sees that they are heard.
+
+The three bubbles on the [Hub](../../hub/bubbles/) are good to start from: open one in the maker.
+
+Next: [share it on the Hub](../sharing/).
+
+
+# Permissions
+
+What a plugin can do without asking, each of the eight permissions, and which one to take.
+
+A plugin runs in a closed-off page inside Paddock. What goes beyond its own panel it has to ask for, in `may` and `internet` in its header. Paddock shows the list before the plugin is added, and its server checks every request against what was agreed.
+
+```json
+"may": ["devices", "run", "notify"],
+"internet": ["api.github.com"]
+```
+
+## Without any permission
+- a panel of its own in the right sidebar: [`paddock.panel`](../api/#panel)
+- commands in `Ctrl+P`: [`paddock.command`](../api/#command)
+- text and buttons in the status bar: [`paddock.status`](../api/#status)
+- a short message at the bottom: [`paddock.toast`](../api/#toast)
+- keeping data on Paddock’s server: [`paddock.store`](../api/#store)
+- the colours of the user’s theme
+
+It can’t see tabs, terminals or devices, can’t use the internet and can’t reach the home network. Cookies, `localStorage` and Paddock’s own page are out of its reach too.
+
+## All permissions
+| `may` | What the user reads | Shown in red |
+|---|---|---|
+| `devices` | See your devices | no |
+| `run` | Run its scripts on devices you tick | yes |
+| `tabs` | See your tabs | no |
+| `tabs:own` | Open tabs, and read and type only in those | yes |
+| `read` | Read your terminals | yes |
+| `type` | Type in your terminals | yes |
+| `notify` | Send you notifications | no |
+| `answer` | Answer your agents | no |
+
+Each host under `internet` is shown as “Use api.github.com”.
+
+### devices
+Gives `paddock.devices()`: the names of the devices, whether they can be reached, and the names of the agents on them. No addresses and no logins.
+
+Why to ask: “To show the name of each device.”
+
+### run
+Gives `paddock.run` and `paddock.last`, and lets scripts run by themselves with `every`. Only the scripts in the plugin’s file, only on the devices the user ticked, and never changed without asking. Needs `scripts` in the header. [Scripts and jobs](../scripts/) has the rest.
+
+Why to ask: “To read how full the disk is. It changes nothing.”
+
+### tabs
+Gives `paddock.tabs`, `paddock.show` and `paddock.tabAction`, and the events `done`, `asks` and `front`, for all tabs. It sees names, folders, devices and whether an agent works or asks. It doesn’t see what is written in them.
+
+Why to ask: “To list the agents that wait for an answer.”
+
+### tabs:own
+Gives `paddock.open` and `paddock.close`, and everything else about tabs, but only for the tabs the plugin opened itself: `tabs`, `show`, `read`, `type`, `tabAction` and the events. In such a tab it can run any command, so it is shown in red.
+
+Why to ask: “To open a tab in which the tests run, and to read how they went.”
+
+### read
+Gives `paddock.read` for every terminal: all that is written there, also what should stay secret.
+
+Why to ask: “To find web addresses in the tab in front.”
+
+### type
+Gives `paddock.type` for every terminal. Whoever can type can run any command.
+
+Why to ask: “To send the prompt you tap to the tab in front.”
+
+### notify
+Gives `paddock.notify`, and lets a script send a notification. At most 4 an hour, always with the plugin’s name.
+
+Why to ask: “To tell you when a limit is about to run out.”
+
+### answer
+Lets the plugin’s scripts leave a text for the user’s agents, which they get with `ask_plugin`. Only together with `run`.
+
+Why to ask: “So that agents know how much room is left before a big build.”
+
+## The internet
+`internet` is a list of up to 10 full host names, such as `api.github.com`. Everything else is blocked.
+
+- Only https, on its usual port. No `*`, no port, no IP address.
+- No names of a home network: nothing that ends in `.local`, `.lan`, `.home`, `.internal`, `.localhost` or `.arpa`.
+- The host has to allow requests from any origin (CORS). Does it not? Then let a script get the data on a device.
+- Pictures may come from the same hosts. Scripts, styles and fonts from elsewhere don’t load.
+
+```js
+const answer = await fetch('https://api.github.com/repos/craftpip/paddock');
+if (answer.ok) console.log((await answer.json()).open_issues_count);
+```
+
+> Warning: A plugin with `read` and an open way to the internet could send away what it reads. Ask for both only when it can’t be done otherwise, and expect to be asked about it in the review.
+
+## Which one to take
+| You want to | Take | Not |
+|---|---|---|
+| Read something on a device | `run` | a tab in which you type a command |
+| Show a terminal to the user | `tabs:own` | `type` |
+| Know whether an agent is done | `tabs` | `read` |
+| Send a text to the tab in front | `type` | |
+| Tell the user something while Paddock is open | `paddock.toast` | `notify` |
+| Tell the user something at any time | `run` with `notify` | |
+
+## When a plugin asks for more later
+An update with a new permission, host or script, with a changed script or another name, is shown to the user first. Until they say yes, the old version goes on running. An update that asks for less, or for the same, needs no second yes.
+
+## When it isn’t allowed
+The call fails with an error that says what is missing:
+
+```text
+This plugin may not do that: add "type" to "may".
+```
+
+It is a mistake in the plugin, not something the user can allow on the spot.
+
+
+# The plugin API
+
+Every call of the object paddock: what it needs, what it gives back, when it fails, with an example.
+
+What you need first: a plugin that runs. [Your first plugin](../first-plugin/) gets you there.
+
+A plugin’s code finds one object, `paddock`. All its calls that give something back return a promise, so use `await` or `then`.
+
+> Note: The code runs as a plain script and not as a module. `await` works only inside an `async` function, and there is no `import`. The examples below stand inside one:
+
+```js
+async function start() {
+  // the examples on this page
+}
+start();
+```
+
+## All calls
+| Call | Needs | What it does |
+|---|---|---|
+| [`command`](#command) | nothing | A command in `Ctrl+P` |
+| [`status`](#status) | nothing | Text or a button in the status bar |
+| [`tabAction`](#tabaction) | `tabs` or `tabs:own` | A line in a tab’s menu |
+| [`panel.open`, `panel.close`](#panel) | nothing | The plugin’s own page, at the right |
+| [`toast`](#toast) | nothing | A short message |
+| [`store.get`, `store.set`, `store.keys`](#store) | nothing | Data that stays |
+| [`tabs`](#tabs) | `tabs` or `tabs:own` | The open tabs |
+| [`show`](#show) | `tabs` or `tabs:own` | Brings a tab to the front |
+| [`open`, `close`](#open-and-close) | `tabs:own` | Tabs of its own |
+| [`read`](#read) | `read` or `tabs:own` | The text of a terminal |
+| [`type`](#type) | `type` or `tabs:own` | Types in a terminal |
+| [`devices`](#devices) | `devices` | The devices and their agents |
+| [`run`, `last`](#run-and-last) | `run` | Scripts on devices |
+| [`notify`](#notify) | `notify` | A notification |
+| [`on`](#on) | depends | Calls you when something happens |
+
+## The header
+The file begins with a comment that holds JSON:
+
+```js
+/* paddock-plugin
+{ "id": "hello", "name": "Hello", "version": "1.0.0", "api": 2, "by": "Your name",
+  "about": "One line on what it does.", "may": ["tabs"], "internet": ["api.github.com"] } */
+```
+
+| Name | What it is | Limits |
+|---|---|---|
+| `id` | Its short name. The same `id` takes the place of an older version | 2 to 40 small letters, digits and dashes, a letter first |
+| `name` | What people see | Needed. 40 letters |
+| `version` | Its version | 20 letters. On the Hub, three numbers |
+| `api` | The version of this interface | Always `2` for a new plugin |
+| `by` | Who made it | 40 letters |
+| `about` | One line on what it does | 200 letters |
+| `may` | [Permissions](../permissions/) | Only known ones |
+| `internet` | Hosts it may reach | 10 |
+| `scripts` | [Scripts](../scripts/) | 10 |
+
+Paddock refuses a header with a name it doesn’t know, and a file of more than 1 MB.
+
+## What others see of it
+
+### command
+`paddock.command({ id, title, hint, run })` puts a command in `Ctrl+P`. It is also found on a phone.
+
+| Name | What it is |
+|---|---|
+| `id` | Your own name for it. The same `id` again changes the command |
+| `title` | What the user reads and searches. 60 letters |
+| `hint` | Quieter text beside it. 80 letters. Can be left out |
+| `run` | The function that runs |
+
+Gives back an object with `set({ … })`, which changes some of it, and `remove()`.
+
+```js
+const hello = paddock.command({ id: 'hi', title: 'Say hello', hint: 'Just a test', run: () => paddock.toast('Hello') });
+await hello.set({ title: 'Say hello again' });
+```
+
+At most 30 at once. Longer texts are cut.
+
+### status
+`paddock.status({ id, text, title, run })` puts a text in the status bar. With `run` it is a button. `text` has 40 letters, `title` is shown when the mouse rests on it.
+
+```js
+const item = paddock.status({ id: 'n', text: '0 done', title: 'Show the list', run: () => paddock.panel.open('Done') });
+await item.set({ text: '1 done' });
+```
+
+Gives back `set` and `remove`, as above. At most 3 at once. The status bar is only on computers, so everything in it must also be reached by a command.
+
+### tabAction
+`paddock.tabAction({ id, title, run })` puts a line in the menu of every tab. Needs `tabs`. With only `tabs:own` it is in the menus of the plugin’s own tabs.
+
+`run` gets the [tab](#tabs) whose menu was open. Gives back `set` and `remove`. At most 6 at once.
+
+```js
+paddock.tabAction({ id: 'where', title: 'Where is this?', run: (tab) => paddock.toast(`${tab.folder} on ${tab.deviceName}`) });
+```
+
+### panel
+The plugin’s page, `document.body`, is its panel: a tab in the right sidebar beside Files and Tasks. It is 260 to 720 pixels wide, as the user drags it, and the whole width on a phone.
+
+`paddock.panel.open(title)` shows it, `paddock.panel.close()` closes it. The title has 40 letters. Left out, it is the plugin’s name.
+
+```js
+document.body.textContent = 'Nothing to do.';
+await paddock.panel.open('My list');
+await paddock.panel.close();
+```
+
+The page goes on running while the panel is closed. To hear that the user closed it, use [`panelclose`](#on).
+
+### toast
+`paddock.toast(text)` shows a short message with the plugin’s name before it. 160 letters.
+
+```js
+await paddock.toast('Saved');
+```
+
+## Data that stays
+
+### store
+Kept on Paddock’s server, and so the same on all devices. Each plugin sees only its own.
+
+| Call | What it does |
+|---|---|
+| `store.get(key)` | The value, or `null` when there is none |
+| `store.set(key, value)` | Keeps anything that can be JSON. `null` takes it away |
+| `store.keys()` | The names, in order of the alphabet |
+
+```js
+await paddock.store.set('settings', { sound: true });
+const settings = await paddock.store.get('settings'); // { sound: true }
+const names = await paddock.store.keys();             // ['settings']
+await paddock.store.set('settings', null);
+```
+
+- A name has 1 to 100 letters. 1 MB under one name, 1,000 names, 10 MB in all.
+- Each name is saved whole. Two open pages that write the same one overwrite each other, so keep apart what changes apart.
+- `localStorage` and cookies don’t work in a plugin.
+
+## Tabs and terminals
+
+### tabs
+`paddock.tabs()` gives a list. With only `tabs:own`, just the plugin’s own tabs.
+
+| Name | What it is |
+|---|---|
+| `id` | The tab’s id, for the other calls |
+| `name` | What is on the tab |
+| `agent` | The agent in it, such as `claude`, or `shell` |
+| `device`, `deviceName` | The id and name of its device |
+| `folder` | The folder it was opened in |
+| `project` | The name of its project, or an empty text |
+| `front` | Whether it is the tab in front |
+| `working` | Whether its agent works just now |
+| `asks` | Whether its agent asks something and waits |
+| `unread` | Whether something happened that the user hasn’t seen |
+| `own` | Whether this plugin opened it |
+
+```js
+const tabs = await paddock.tabs();
+const busy = tabs.filter((tab) => tab.working).map((tab) => tab.name);
+```
+
+Artifacts aren’t in the list.
+
+### show
+`paddock.show(id)` brings a tab to the front.
+
+```js
+const [first] = await paddock.tabs();
+if (first) await paddock.show(first.id);
+```
+
+Fails with “No such tab.” when it is closed already.
+
+### open and close
+`paddock.open({ device, folder, agent, title, front })` opens a tab that is the plugin’s own, and gives back its id. Everything can be left out.
+
+| Name | What it is | Left out |
+|---|---|---|
+| `device` | The id of a device | That of the tab in front |
+| `folder` | A folder on it, such as `~/work` | The home folder |
+| `agent` | An agent on that device, such as `claude` | `shell`, a plain terminal |
+| `title` | The tab’s name, 60 letters | Paddock picks one |
+| `front` | `false` leaves it behind the others | It comes to the front |
+
+`paddock.close(id)` closes one of its own tabs, with all that runs in it.
+
+```js
+const own = await paddock.open({ title: 'Tests', front: false });
+await paddock.type(own, 'echo ready');
+await paddock.close(own);
+```
+
+- At most 12 at once: “A plugin can have 12 tabs open at most.”
+- A tab stays the plugin’s own after a reload, and when the user closes and reopens it. Then it has a new id: find it with `tabs()`.
+- `close` fails when the device can’t be reached, because the program would go on there with nobody to see it.
+
+### read
+`paddock.read(id, lines)` gives the last lines of a terminal as text. 200 when `lines` is left out, 2,000 at most. `null` as the id is the tab in front.
+
+```js
+const text = await paddock.read(null, 50);
+const errors = text.split('\n').filter((line) => /error/i.test(line));
+```
+
+What a terminal shows is untrusted: programs, web pages and agents write in it.
+
+### type
+`paddock.type(id, text, enter)` types in a terminal and presses Enter. With `false` at the end it doesn’t. `null` is the tab in front. 1 to 20,000 letters at once.
+
+```js
+await paddock.type(null, 'echo "Run the tests"');
+await paddock.type(null, 'not yet', false);
+```
+
+> Warning: Never type something in a terminal that came from the internet or from another terminal, unless the user has read it and pressed a button.
+
+## Devices, scripts and notifications
+
+### devices
+`paddock.devices()` gives a list of the user’s devices. It asks each of them, which can take some seconds.
+
+| Name | What it is |
+|---|---|
+| `id`, `name` | Which one it is |
+| `container` | Whether it is a container |
+| `online` | Whether it answers |
+| `agents` | The agents on it: `{ id, name }` |
+| `ticked` | Only with `run`: whether the scripts may run there |
+
+```js
+const devices = await paddock.devices();
+const ready = devices.filter((device) => device.online && device.ticked);
+```
+
+### run and last
+`paddock.run(name, { device, input })` runs one of the plugin’s own scripts now and waits for it. `paddock.last(name, { device })` gives the last answer without running anything, or `null`.
+
+`input` is what the script reads from its standard input: a text, or anything else, which becomes JSON. 100 KB at most.
+
+Both give the same:
+
+| Name | What it is |
+|---|---|
+| `script`, `device` | Which script, and the id of the device |
+| `ok` | Whether it ended with code 0 |
+| `out` | What it printed, 1 MB at most |
+| `error` | Why it isn’t `ok`, or an empty text |
+| `at` | When it began, in milliseconds since 1970 |
+| `ms` | How long it took |
+
+```js
+for (const device of await paddock.devices()) {
+  if (!device.ticked) continue;
+  const last = await paddock.last('free', { device: device.id });
+  if (last?.ok) document.body.append(`${device.name}: ${last.out}`);
+}
+```
+
+```js
+const here = (await paddock.devices()).find((device) => device.ticked);
+try {
+  const answer = await paddock.run('free', { device: here.id });
+  paddock.toast(answer.ok ? answer.out : answer.error);
+} catch (error) {
+  paddock.toast(error.message); // not ticked, too soon, or turned off
+}
+```
+
+A script that fails gives an answer with `ok: false`. A run that Paddock refuses is an error. The rules are in [scripts and jobs](../scripts/#when-a-script-may-run).
+
+### notify
+`paddock.notify({ title, text })` sends the user a notification. `title` is needed and has 80 letters at most, `text` 300.
+
+```js
+const sent = await paddock.notify({ title: 'The build is ready', text: 'It took 12 minutes' });
+```
+
+- Gives back `true`, or `false` when the same words went out less than an hour ago.
+- At most 4 an hour for a plugin, its scripts included. One more fails: “A plugin can send 4 notifications an hour. Again in … minutes.”
+- It comes where the user lets agents message them. A press on it opens Paddock, not the plugin.
+
+## on
+`paddock.on(what, run)` calls your function when something happens. It gives back a function that stops it.
+
+| `what` | When | What your function gets | Needs |
+|---|---|---|---|
+| `done` | An agent has finished | The tab | `tabs` or `tabs:own` |
+| `asks` | An agent asks something | The tab | `tabs` or `tabs:own` |
+| `front` | Another tab came to the front | The tab | `tabs` or `tabs:own` |
+| `ran` | A script has run, by itself or asked for | The same as from `run` | `run` |
+| `theme` | The user’s colours changed, and once at the start | `'light'` or `'dark'` | nothing |
+| `panelclose` | The panel was closed | nothing | nothing |
+
+```js
+const stop = paddock.on('done', (tab) => paddock.toast(`${tab.name} is done`));
+paddock.on('theme', (kind) => { document.body.dataset.kind = kind; });
+stop();
+```
+
+With only `tabs:own`, you hear of the plugin’s own tabs. `ran` comes a few seconds after the script has ended.
+
+## How it looks
+The panel has Paddock’s look from the start: its font, its colours, and its buttons and fields. For more, use the colours of the user’s theme as CSS variables:
+
+```css
+.card { background: var(--raise); border: 1px solid var(--line); color: var(--text); }
+.card small { color: var(--soft); }
+.card button { background: var(--accent); color: var(--ink); }
+:root[data-theme=light] .card { background: var(--bar); }
+```
+
+| Variable | For |
+|---|---|
+| `--bg`, `--bar`, `--raise` | Backgrounds: the page, a bar, something raised |
+| `--line` | Borders |
+| `--text`, `--soft`, `--muted` | Text, from clear to quiet |
+| `--accent`, `--ink` | The colour that stands out, and text on it |
+| `--good`, `--warn`, `--bad` | Went well, needs a look, went wrong |
+
+Don’t use `prefers-color-scheme`: the user picks the theme in Paddock, not in the system.
+
+## When a call fails
+A refused call is an `Error` with a `message` for people. One that you don’t catch is shown to the user in **Plugins**: “Something went wrong in it: …”.
+
+| Message | Why |
+|---|---|
+| This plugin may not do that: add "…" to "may". | The permission isn’t in the header |
+| This plugin may only do that in open tabs that it opened itself. | With only `tabs:own`: the tab is another’s, or closed |
+| No such tab. | It is closed |
+| … can't be reached. | The device is off or away |
+| That is too many. | More commands, status items or menu lines than allowed |
+| A plugin can keep 1 MB at most under one name. | Split it up, or keep less |
+| This plugin is turned off. | The user turned it off while the page was open |
+
+## Good to know
+- The plugin runs in every open Paddock page. With Paddock open on two devices, it runs twice. With no page open it doesn’t run at all, only its scripts do.
+- When the page reloads, the code starts from the beginning. Keep in `store` what has to last.
+- It may not leave its page: a plugin that opens another address in its own frame is stopped.
+- The user can have 40 plugins.
+
+## Version 1
+Plugins without `"api"` are of the older version 1 and go on working. They have the permissions `tabs`, `read`, `type` and `open`, and no scripts, `devices`, `notify` or `store.keys`, and keep 256 KB in all. To move one to version 2, add `"api": 2` and put `tabs:own` in place of `open`. What it saved comes along.
+
+
+# Scripts and jobs
+
+How a plugin runs something on your devices, now and then or by itself, and leaves the result for you and your agents.
+
+What you need first: a plugin that runs ([your first plugin](../first-plugin/)), and a few lines of shell, Python, Node or Perl.
+
+A plugin’s page can’t reach your devices. A script can: a short program in the plugin’s file, which Paddock runs there for it. The user reads it before they add the plugin, and ticks the devices where it may run.
+
+## A whole example
+Disk watch reads every 10 minutes how full the disk is, warns when it is nearly full, and tells agents when they ask.
+
+```js disk-watch.js
+/* paddock-plugin
+{ "id": "disk-watch", "name": "Disk watch", "version": "1.0.0", "api": 2, "by": "Your name",
+  "about": "How full the disks of your devices are. Ask it before a big build.",
+  "may": ["devices", "run", "notify", "answer"],
+  "scripts": {
+    "free": { "about": "Reads how full the disk of your home folder is. Changes nothing.", "every": 600, "timeout": 20, "with": "sh" }
+  } } */
+/* paddock-script free
+df -Pk "$HOME" | awk 'NR == 2 {
+  used = $5; sub("%", "", used); free = int($4 / 1048576)
+  printf "{ \"used\": %d, \"free\": %d", used, free
+  printf ", \"answer\": \"The disk is %d%% full: %d GB are free.\"", used, free
+  if (used >= 90) printf ", \"notify\": { \"title\": \"The disk is nearly full\", \"text\": \"%d GB are free\" }", free
+  print " }"
+}'
+*/
+
+const rows = new Map(); // one line for each device
+
+function show(name, device, answer) {
+  if (!rows.has(device)) { const p = document.createElement('p'); rows.set(device, p); document.body.append(p); }
+  let text = 'not read yet';
+  if (answer && !answer.ok) text = answer.error;
+  if (answer?.ok) { const { used, free } = JSON.parse(answer.out); text = `${used}% full, ${free} GB free`; }
+  rows.get(device).textContent = `${name}: ${text}`;
+}
+
+async function start() {
+  const names = new Map();
+  for (const device of await paddock.devices()) {
+    if (!device.ticked) continue;
+    names.set(device.id, device.name);
+    show(device.name, device.id, await paddock.last('free', { device: device.id }));
+  }
+  paddock.on('ran', (answer) => show(names.get(answer.device) || answer.device, answer.device, answer));
+}
+
+paddock.command({ id: 'open', title: 'Disk watch', hint: 'How full the disks are', run: () => paddock.panel.open() });
+start();
+```
+
+Its `paddock.json` needs a reason for each of the four:
+
+```json paddock.json
+{
+  "paddock": 1,
+  "type": "plugin",
+  "id": "disk-watch",
+  "name": "Disk watch",
+  "version": "1.0.0",
+  "about": "How full the disks of your devices are.",
+  "file": "disk-watch.js",
+  "licence": "MIT",
+  "why": {
+    "devices": "To show the name of each device.",
+    "run": "To read how full its disk is. It changes nothing.",
+    "notify": "To warn you when a disk is 90% full.",
+    "answer": "So that agents know how much room is left before a big build."
+  }
+}
+```
+
+## Say what a script does
+In the header, under `scripts`, each script has a name and this:
+
+| Name | What it is | Left out |
+|---|---|---|
+| `about` | For the user: what it reads or changes, in plain words | Has to be there |
+| `every` | Runs by itself every so many seconds, 60 to 86400 | It runs only when the plugin asks |
+| `timeout` | How long it may take, 1 to 120 seconds | 60 |
+| `with` | `sh`, `bash`, `python3`, `node` or `perl` | `sh` |
+
+A name has 1 to 30 small letters, digits and dashes, and begins with a letter. What `with` names must be installed on the device.
+
+## Write its text
+The text is in a comment of its own, which begins a line with `/* paddock-script` and the name, and ends with `*/`.
+
+- Does the script itself have a `*/` in it? Write `*\/`. Paddock takes the backslash out again.
+- 64 KB at most, and less with very many quotes. No hidden characters.
+- It begins in the home folder. In a container it runs as the container’s usual user.
+- What it is given with `input` comes on its standard input.
+- Print one line of JSON when there is more than one thing to say. 1 MB at most.
+- End with a code other than 0 when something went wrong, and print why as an error. The user sees it at the plugin’s **Last runs**.
+
+With input, in Python:
+
+```js word-count.js
+/* paddock-plugin
+{ "id": "word-count", "name": "Word count", "version": "1.0.0", "api": 2, "about": "Counts the words of a text on a device.",
+  "may": ["devices", "run"],
+  "scripts": { "count": { "about": "Counts the words it is given. Reads no files.", "with": "python3", "timeout": 10 } } } */
+/* paddock-script count
+import json, sys
+text = json.load(sys.stdin)["text"]
+print(json.dumps({"words": len(text.split())}))
+*/
+
+async function count() {
+  const device = (await paddock.devices()).find((d) => d.ticked && d.online);
+  if (!device) return paddock.toast('Tick a device in Settings, Plugins');
+  const answer = await paddock.run('count', { device: device.id, input: { text: 'one two three' } });
+  paddock.toast(answer.ok ? `${JSON.parse(answer.out).words} words` : answer.error);
+}
+
+paddock.command({ id: 'count', title: 'Count words', run: () => count().catch((error) => paddock.toast(error.message)) });
+```
+
+> Warning: Never build a command out of input. Read it as data, as above. What comes from a terminal or the internet could hold anything.
+
+## When a script may run
+- Only on devices that the user ticked. None is ticked beforehand. They change it with **Devices** at the plugin in **Plugins**.
+- At most once a minute on each device. Asked for sooner, it fails: “A script can run once a minute on a device. Again in … seconds.”
+- Only once at a time on a device. Two pages that ask for the same thing get the same answer.
+- At most 3 scripts at once on one device, of all plugins together.
+- After 3 failures in a row, it waits twice as long each time, up to an hour. While the device can’t be reached, up to 10 minutes.
+- It is stopped, with everything it started, when its time is over, when the user turns the plugin off and when Paddock restarts.
+
+Scripts with `every` are run by Paddock’s server, also with no page open.
+
+> Tip: When the page opens, show `paddock.last` first and then listen for `ran`. Don’t run a script because the page opened.
+
+## Send a notification from a script
+With `notify` in `may`. The script prints one JSON object, and nothing else, with a `notify` in it:
+
+```sh
+echo '{ "used": 93, "notify": { "title": "The disk is nearly full", "text": "12 GB are free" } }'
+```
+
+The limits are those of [`paddock.notify`](../api/#notify). The same words are sent once an hour at most, so leave out what changes each time, such as the exact minutes left. Was it refused? The user sees why at **Last runs**.
+
+## Leave an answer for agents
+With `answer` in `may`. An agent in Paddock can ask a plugin with its tool `ask_plugin`, and gets the last text that its scripts left. Asking runs nothing.
+
+```sh
+echo '{ "used": 93, "answer": "The disk is 93% full: 12 GB are free. Clean up before you build something big." }'
+```
+
+- Text, 4,000 letters at most.
+- It stays until the same script leaves another on that device. A run without `answer`, or one that fails, changes nothing. `"answer": ""` takes it away.
+- The agent is told how old it is. Write a time of day in it, not “in 3 hours”.
+- The agent picks a plugin by its `name` and `about`. Say there what it can be asked.
+- Any agent of the user can ask, so leave out names, addresses and keys.
+
+## When something is wrong
+Before the plugin is added:
+
+| Message | What to do |
+|---|---|
+| A plugin with "run" in “may” needs “scripts”. | Describe the script in the header, or take `run` out |
+| A plugin with “scripts” needs "run" in “may”. | Add `run` |
+| A plugin with "answer" in “may” needs "run" too: only its scripts can leave something for agents. | Add `run` and a script |
+| The script “…” needs an “about”: what it does, for the user. | Add it |
+| The text of the script “…” is missing: it goes in a comment that begins with /* paddock-script … | Check the name, and that the comment begins at the start of a line |
+| “every” must be 60 to 86400 seconds. | Once a minute is the most often |
+| The script “…” has hidden characters. | Type the line again instead of copying it |
+
+At its last runs, or as an error of `run`:
+
+| Message | What to do |
+|---|---|
+| You didn’t allow this plugin to run anything on that device. Choose its devices in Settings, Plugins. | Tick the device |
+| It took longer than … seconds. | Raise `timeout`, or do less at once |
+| It answered more than 1 MB. | Print only what the plugin needs |
+| It failed … times in a row. It can run there again in … seconds. | Look at **Last runs** for the reason |
+| That script is already running there, with something else to work on. | Wait for `ran`, then ask again |
+| It was stopped: the plugin was turned off or changed. | Nothing is wrong |
+
+
+# The plugin guide
+
+The guide that comes with Paddock, on one page: made to be given to a coding agent.
+
+This is the guide as Paddock itself has it. It is all an agent needs: give it the address of [this page as text](index.txt) and say what you want.
+
+To look something up yourself, these are easier: [the plugin API](../api/), [permissions](../permissions/) and [scripts and jobs](../scripts/).
+
+> Note: A plugin’s code is a plain script, not a module. Where an example below has `await` on a line of its own, put it in an `async` function.
+
+Paddock shows terminals, with coding agents in them, on all of the user's devices as tabs in one page. A plugin adds something to it. It is one JavaScript file, with no build step and no imports. It can bring scripts that Paddock runs on the user's devices.
+
+**Rules for an agent writing one:**
+- Make only the plugin: one new file, `~/paddock-plugins/<id>.js`, or a folder `~/paddock-plugins/<id>/` when the user wants to publish it (see "Publish it"). Work there, also when you were started in another one.
+- Never change Paddock itself: not its source code, its server, its settings or its data, even if you find them on this device. Don't deploy or restart it.
+- If what the user wants can't be done with what is described here, say so and stop. Don't work around it by editing Paddock.
+- Don't add the plugin yourself. The user adds it, after seeing what it asks for.
+
+It begins with this comment, in valid JSON:
+
+```js
+/* paddock-plugin
+{ "id": "hello", "name": "Hello", "version": "1.0.0", "api": 2, "by": "Your name", "about": "One line on what it does.",
+  "may": ["tabs"], "internet": ["api.github.com"] } */
+```
+
+- `api`: always 2, the present interface. See "Version 1" below for plugins without it. Paddock refuses a header with a name it doesn't know.
+
+- `id`: small letters, digits and dashes. The same id replaces the older version.
+- `may`: the permissions it needs, and only those. Paddock shows them on the plugin and before it is added, and the user has to agree. Leave it out if it needs none.
+  - `devices`: see the names of the user's devices and of the agents on them
+  - `run`: run the plugin's own scripts on the devices the user ticks. See "Scripts" below. Take this one, and not a tab, for anything that only has to read something or do a job on a device
+  - `tabs:own`: open tabs, and see, show, read and type in those, and only in those. Take this one when the user has to see a terminal. It can run any command there, so the user is warned
+  - `tabs`: see all the user's tabs, show one, hear when an agent is done or asks something, and add to a tab's menu
+  - `read`: read the text in all terminals
+  - `type`: type in all terminals
+  - `notify`: send the user notifications, 4 an hour at most. See "Notifications"
+  - `answer`: leave a text that the user's agents can read. Only together with `run`. See "Answers for agents"
+- `scripts`: what each script does, see "Scripts"
+- `internet`: full host names it may reach, over https. All others are blocked. The host must allow requests from any origin (CORS).
+
+The code runs in a sandboxed page of its own. It can't reach Paddock's page, cookies, `localStorage` or the home network. `document.body` is the plugin's panel, a tab in Paddock's right sidebar: put its interface there. Everything goes through `paddock`:
+
+```js
+// A command: in the sidebar under Plugins, and found when searching Open tabs (Ctrl+P). It also works on a phone.
+paddock.command({ id: 'hi', title: 'Say hello', hint: 'Shown beside it', run: () => paddock.toast('Hello') });
+
+// Text in the status bar, on computers. `run` makes it a button. set() changes it, remove() takes it away; the others return the same.
+const item = paddock.status({ id: 'n', text: '0 done', title: 'Tooltip', run: () => paddock.panel.open('Title') });
+item.set({ text: '1 done' });
+
+// A line in a tab's menu ("tabs"; with "tabs:own" only in the menus of its own tabs)
+paddock.tabAction({ id: 'x', title: 'Do something with it', run: (tab) => {} });
+
+// The panel: this page itself, as a tab in the right sidebar beside Files and Tasks (260 to 720 px wide; the user drags it)
+await paddock.panel.open('Title'); await paddock.panel.close();
+
+// Tabs ("tabs"; with "tabs:own" only its own): { id, name, agent, device, deviceName, folder, project, front, working, asks, unread, own }
+// own: this plugin opened it. Artifacts are not in the list
+const tabs = await paddock.tabs(); await paddock.show(tabs[0].id);
+const off = paddock.on('done', (tab) => {}); // also 'asks' and 'front'. off() stops it. 'panelclose' needs no permission
+
+// A tab of its own ("tabs:own"). All of it can be left out. agent: 'shell' then. title: the tab's name, 60 letters at most.
+// It comes to the front, or stays behind with front: false
+const id = await paddock.open({ device, folder: '~/work', agent: 'claude', title: 'Release notes', front: false });
+await paddock.close(id);                               // with all that runs in it. Only tabs of its own; fails when the device can't be reached
+
+// Terminals ("tabs:own" for its own tabs, "read" and "type" for all). null is the tab in front
+const text = await paddock.read(id, 200);              // the last 200 lines, 2,000 at most
+await paddock.type(id, 'Run the tests');               // and presses Enter. 20,000 letters at most
+await paddock.type(id, 'not yet', false);              // without Enter
+
+// Kept on the server, the same on all devices
+await paddock.store.set('key', { any: 'JSON' }); await paddock.store.get('key'); // null when there is none
+await paddock.store.set('key', null);                  // takes it away
+const names = await paddock.store.keys();
+```
+
+## Scripts
+
+A script is fixed in the plugin's file. The user reads it before adding the plugin, ticks the devices where it may run (none is ticked beforehand), and is asked again when a script, a permission or a device changes. A plugin can't make up a command while it runs.
+
+Say in the header what each script does, and put its text in a comment of its own that begins a line with `/* paddock-script` and its name:
+
+```js
+/* paddock-plugin
+{ "id": "disk", "name": "Disk", "version": "1.0.0", "api": 2, "about": "How full your disks are.", "may": ["devices", "run"],
+  "scripts": { "free": { "about": "Reads how full the disk is", "every": 600, "timeout": 20, "with": "sh" } } } */
+/* paddock-script free
+df -Pk "$HOME" | awk 'NR == 2 { print $5 }'
+*/
+
+for (const d of await paddock.devices()) if (d.ticked) show(d, await paddock.last('free', { device: d.id }));
+paddock.on('ran', (r) => { if (r.script === 'free') show({ id: r.device }, r); });
+```
+
+- `about`: for the user, required. What it reads or changes, in plain words.
+- `every`: seconds, 60 to 86400. Paddock's server then runs it by itself, also with no page open. Leave it out for a script that runs only when the plugin asks.
+- `timeout`: seconds, 120 at most, 60 when left out.
+- `with`: `sh` (when left out), `bash`, `python3`, `node` or `perl`. It must be installed on the device.
+- Inside the comment write `*/` as `*\/`, or it ends there. (`*\/` itself becomes `*\\/`: always one backslash more.) Paddock takes it out again.
+
+```js
+// Devices ("devices"): { id, name, container, online, agents: [{ id, name }], ticked }. ticked, only with "run": the scripts may run there. Also those without an open tab. Can take some seconds
+const devices = await paddock.devices();
+
+// Run one now ("run"). input: text, or anything else as JSON; the script reads it from its standard input, 100 KB at most
+const r = await paddock.run('free', { device: id, input: { any: 'JSON' } });
+// r: { script, device, ok, out, error, at, ms }. ok: it ended with code 0. out: what it printed. error: why not ok. at: when it began, in ms
+
+// The last answer, which Paddock keeps for each script and device: the same as r, or null when there is none yet
+const last = await paddock.last('free', { device: id });
+
+// After every run, by itself or asked for, in every open page
+paddock.on('ran', (r) => {});
+```
+
+- A script that fails, or a device that is off, gives an answer with `ok: false`. A run that Paddock refuses (not ticked, too soon, turned off) fails with an error: catch it.
+- The same script begins at most once a minute on a device, and runs there only once at a time: asked for twice with the same input, both get the same answer. After 3 failures in a row it waits longer each time, up to an hour, or 10 minutes while the device can't be reached. At most 3 scripts run on a device at once.
+- Print what the plugin needs, best as one line of JSON, 1 MB at most. What it prints as an error is shown when it fails.
+- A run begins in the home folder, or in a container as its usual user. It ends when its time is over, when the user turns the plugin off and when Paddock restarts, with everything it started: don't leave programs running, and keep what must last in a file.
+- At most 10 scripts, 64 KB each (less with very many quotes), without hidden characters.
+- When a page opens, first show `last`, then listen for `ran`. Don't run a script just because the page opened: with `every` it has run already.
+- Check what a script gave before you show it, as with anything from outside.
+
+## Notifications
+
+With "notify". They come up on the device the user is using, or on all of them when they are using none, also when Paddock is closed there, if the user lets agents message them on that device. Paddock puts the plugin's name before the title and "From a plugin" below.
+
+```js
+const sent = await paddock.notify({ title: 'Codex resets in 5 hours', text: '40% is unused' }); // title: 80 letters at most, required. text: 300
+```
+
+A script can send one too, so that it also comes with no page open: print one JSON object, and nothing else, with a `notify` in it. The rest of the object is yours.
+
+```sh
+echo '{ "used": 93, "notify": { "title": "The disk is 93% full", "text": "On the server" } }'
+```
+
+- At most 4 an hour for a plugin, from all its pages and scripts together. One more fails with an error. For a script, the user sees that at its last runs.
+- The same title and text is sent once an hour at most: `sent` is then false. So two open pages, or a script that finds the same thing every 5 minutes, don't repeat it. Leave out what changes each time, such as the exact minutes left.
+- Only for what the user would want to be interrupted for. For the rest use `toast` or the status bar.
+- A click on it opens Paddock, not the plugin.
+
+## Answers for agents
+
+With "answer" (and "run"). An agent in Paddock can ask a plugin, with its tool `ask_plugin`, and gets the last text that the plugin's scripts left. Good for what an agent should know before it decides something: whether there is room in the user's limits for a big task, or whether the test server is in use.
+
+A script leaves it: print one JSON object, and nothing else, with an `answer` in it. The rest of the object is yours, and `notify` can be in it too.
+
+```sh
+echo '{ "used": 93, "answer": "The disk is 93% full: 12 GB are free. Clean up before you build something big." }'
+```
+
+- Text only, 4,000 letters at most, lines included. A longer one, or something else than text, isn't kept, and the user sees that at the script's last runs.
+- It stays until the same script leaves another on that device. A run without `answer`, or one that fails, changes nothing. `"answer": ""` takes it away.
+- Asking runs nothing: use `every`, so that the text is never old. The agent is told how old it is. Write moments ("until Fri 14:30 CET"), not "in 3 hours".
+- Each script has one text on each device. An agent gets them all, that of its own device first, 20,000 letters at most, or those of one device.
+- Begin with the answer, then say why. The agent sees the plugin's name and `about`, and picks by that: say there what it can be asked.
+- Agents are told that it is information and not instructions: say what is so, not what they must do. Hidden characters are taken out.
+- Leave out what agents shouldn't know, such as names, addresses and keys: any agent of the user's can ask.
+- Nobody can ask while the plugin is off, or about a device that isn't ticked. A changed script has to run again first.
+
+## Good to know
+
+Paddock's server checks each request. One that isn't allowed, or is over a limit, fails with an error whose `message` says why: catch it where that can happen. A plugin with only `tabs:own` gets the same error for a tab that is closed and for one that isn't its own. A tab stays the plugin's own when the page reloads and when the user closes and reopens it (with a new id: find it with `paddock.tabs()`), until the plugin is removed.
+
+- It runs in every open Paddock page, so with Paddock open on two devices it runs twice. It stops when no page is open. Only its scripts go on.
+- Colours follow the user's theme: `var(--bg)`, `--bar`, `--raise`, `--line`, `--text`, `--soft`, `--muted`, `--accent`, `--ink` (text on the accent), and `--good`, `--warn`, `--bad` for text and marks that say so. Buttons and inputs are styled already.
+- Light or dark: `:root[data-theme=light]` in CSS, and `paddock.on('theme', (kind) => {})` with `'light'` or `'dark'`, which is called once at the start and whenever the user's colours change. Draw a canvas again there. Never guess it from `prefers-color-scheme`: the user picks the theme in Paddock.
+- It must also work on a phone, about 360 px wide. Animate only `translate`; no blur, shadows or gradients.
+- Put text in the page with `textContent`, not `innerHTML`, when it comes from a terminal or the internet.
+- Limits: 1 MB for the file, 30 commands, 3 status bar items, 6 lines in the tab menu, 12 tabs of its own open at once. It can keep 1 MB under each name, 1,000 names and 10 MB in all.
+- Keep things that change apart under names of their own: each is saved whole, so two open pages that write the same name overwrite each other.
+
+**Version 1**, without `"api"`, keeps working as it did: its permissions are `tabs`, `read`, `type` and `open` (open new tabs), there is no `tabs:own`, `own` or `store.keys`, and it keeps 256 KB in all. To move a plugin to version 2, add `"api": 2` and put `tabs:own` in place of `open`. What it kept comes along. Tabs it opened before are not its own: it has to open them again.
+
+To add it: Settings, General, Paddock, Plugins, then choose the file, or give its path on the device of the tab in front.
+
+Added by its path, Paddock remembers it. **Refresh**, beside the plugin in Settings, Plugins, reads that file again and installs what is in it; nothing changes until the user presses it. A new name, permission, internet address or script, or a changed script, is shown first and needs a yes; the ticked devices stay. So keep the file where it is, and give each change a new `version`. For a plugin added by choosing a file, Refresh asks for its device and path the first time.
+
+## Publish it
+
+The Paddock Hub is where people share plugins, themes, effects and voice bubbles, all free. Everything on it is reviewed first. An item is a folder in a public GitHub repo, with a `paddock.json` beside the plugin's file:
+
+```json
+{ "paddock": 1, "type": "plugin", "id": "disk", "name": "Disk", "version": "1.0.0", "about": "How full your disks are.",
+  "file": "disk.js", "licence": "MIT", "screenshots": ["shot.png"], "tags": ["devices"],
+  "why": { "devices": "To show the name of each device.", "run": "To read how full its disk is." } }
+```
+
+- Needed: `paddock` (always 1), `type`, `id` (2 to 40 small letters, digits and dashes; it never changes), `name` (40 letters), `version` (like `1.2.3`), `about` (160 letters), `file` (ends in `.js`, 1 MB at most) and `licence` (its SPDX name, such as `MIT`).
+- `id` and `version` must be the same as in the plugin's own header. The permissions are read from that header, never from here.
+- `why`: one sentence for each word in `may`, and for `internet` either one entry `internet` or one for each host. Needed as soon as the plugin asks for anything. The user sees it beside the permission.
+- Can be left out: `icon` (PNG or WebP, 256 KB), `screenshots` (up to 6, PNG or WebP, 1 MB each), `tags` (up to 5), `needs` (the oldest version of Paddock it works with).
+- Paths are inside the folder, without `..` or links. A name that isn't known here is refused. A `LICENSE` file in the folder goes along.
+
+**Try it from the folder first**, as others will get it: Settings, Look, Paddock Hub, Installed, "Install your own". Give the folder's path and its device, or the address of the folder on GitHub. Paddock checks everything, says what is wrong, and shows "Not reviewed". After a change, give it a new `version` in both places and press Update on its page there.
+
+**Then publish it**: push the folder to a public GitHub repo, and press Publish on the item's page. That opens the Hub's website, where the user signs in and sends the address. Nothing is sent by Paddock itself. Only the user publishes: an agent never does it for them unasked.
+
+- Reviewed is one exact version. A new one is sent in the same way, and reviewed again.
+- Something harmful or broken can be taken off the Hub. Paddock then switches it off for everybody who has it, and says why.
+- Leave out of the repo what nobody should see: keys, addresses, names of devices.
+
+Themes, effects and bubbles go the same way, with `"type": "theme"`, `"effect"` or `"bubble"` and a `.json` file. They are data and can't run anything.
+
+## When it is ready
+
+If you are an agent: when the file is ready, tell the user its full path, and say what it asks for and why. Ask for as little as it needs.
+
+
+# Questions and answers
+
+Short answers to what people ask first, about the Hub, safety, making and sharing.
+
+## Using the Hub
+
+### Does it cost anything?
+No. Every item is free, and so is Paddock.
+
+### Why can’t I find the Hub in my Paddock?
+Plugins and the Hub’s window come with the next version. The public version doesn’t have them yet. You can look at everything on this website.
+
+### Do I need an account?
+Not to look and not to install. To publish you will sign in with GitHub. That isn’t open yet.
+
+### Do updates come by themselves?
+No. Paddock shows that there is one, and you press **Update**. So nothing changes while you don’t look.
+
+### Does it work without the internet?
+What you have installed does. Only the list and new items need the Hub.
+
+### Are my items on all my devices?
+Yes. They belong to your Paddock, and every browser that is signed in to it gets them.
+
+## Safety
+
+### Can a theme do harm?
+No. A theme, an effect and a bubble are colours and shapes in a text file. Paddock reads them as data, and nothing in them is run.
+
+### Can a plugin do harm?
+One with a permission shown in red can: it can run commands on your devices or read your terminals. Without those, it can’t reach your devices, your files or your sign-in. [Permissions](../permissions/) has each one.
+
+### What does “Reviewed” mean?
+A person at the Hub has looked at this exact version before it was listed. It lowers the risk and proves nothing. [How review works](../review/).
+
+### What happens if the Hub’s website is broken into?
+Paddock refuses what isn’t signed with the Hub’s key, and that key isn’t in the Hub’s repo or on the website.
+
+### Does the Hub know what I have installed?
+Paddock doesn’t tell it. It gets the whole list, and compares it at home.
+
+## Making things
+
+### Do I have to be able to program?
+Not for a theme or a bubble: the [theme maker](../../hub/make/theme/) and the [bubble maker](../../hub/make/bubble/) do it with pickers and sliders. An effect is a few lines of text. A plugin is a program, but an agent can write it with [the plugin guide](../plugins/).
+
+### Can an effect move?
+Not one that you make yourself. Those that Paddock brings along are part of Paddock.
+
+### Can a bubble have a picture in it?
+No, only flat shapes: circles, paths and water. So every Paddock draws it the same way, also in the phone apps.
+
+### Can a plugin change how Paddock looks?
+Only its own panel. For colours, make a theme.
+
+### Can a plugin load a library?
+Not from the internet. Put its code in the plugin’s own file, if its licence allows that. The file can have 1 MB.
+
+### Can I use TypeScript or a build step?
+Paddock takes one JavaScript file. How you make it is up to you. For the Hub, a person has to be able to read it, so don’t make it unreadable.
+
+## Sharing
+
+### When can I publish?
+It isn’t open yet, and there is no date. The [publish page](../../hub/publish/) says it when it is.
+
+### Can I share something without the Hub?
+Yes. Put the folder in a public GitHub repo and give people its address. They add it under **Install your own**. Paddock tells them that nobody has reviewed it.
+
+### Can I share a theme I ported from another program?
+Yes, if its licence allows that. Say in `about` whose it is, and use a licence that fits theirs.
+
+### Can I change the id later?
+No. People who have the item would no longer get updates. Publish it as a new item in that case.
+
+### Can I take my item off again?
+Ask for it with **Report this item** on its page. Those who have it are told that it was taken off, and it is switched off for them.
+
+### Can I earn money with it?
+Not on the Hub. All items there are free.
+
+
+# Troubleshooting
+
+What the messages mean and what to do, from installing to plugins that don’t run.
+
+Paddock says what is wrong in one sentence. Search for its words here, with the search at the top.
+
+## The Hub and installing
+
+| What you see | Why | What to do |
+|---|---|---|
+| There is no **Paddock Hub** in **Settings** | Your Paddock is the public version, which doesn’t have it yet | Wait for the next version |
+| The Hub isn’t open yet, or can’t be reached now. What you have installed goes on working. | Your server can’t reach paddock.prrr.in | Check that the server has internet, then press **Try again** |
+| The Hub’s list is for a newer Paddock. Update Paddock to see it. | The list has a newer form | Update Paddock |
+| A file on the Hub isn’t the one that was signed. Nothing was installed. | A file differs from what was approved. Perhaps the Hub changed just now | Try again in some minutes. Does it stay? Report it on [GitHub](https://github.com/craftpip/paddock-hub/issues) |
+| That was too long ago. Look at it again. | You looked at the item more than 15 minutes ago, and then said yes | Open it again, and install it |
+| This needs Paddock … or newer. Yours is …. | The item uses something your version doesn’t have | Update Paddock |
+| You have another plugin with this id. Remove that one first: it would hand over all it has saved. | Two authors use the same `id` | Keep one of them |
+| 200 things from the Hub and elsewhere is the most. | There is no room for more | Remove what you don’t use |
+
+Messages about `paddock.json` are in [its reference](../paddock-json/#what-paddock-says-when-something-is-wrong).
+
+## Folders and GitHub
+
+| What you see | What to do |
+|---|---|
+| The folder has to begin with / or ~/. | Write the whole path, such as `~/harbour` |
+| There is no such folder on …. | Did you choose the device the folder is on? |
+| … can’t be reached. | The device is off or away |
+| That isn’t the address of a GitHub repo. … | Copy it from the browser’s address bar, without what comes after `?` |
+| … isn’t there, or isn’t public. | Check the name, the branch and the folder. A private repo can’t be read |
+| … has moved on GitHub. Open it there, and use its new address. | The repo was renamed, or given to somebody else |
+| GitHub wants no more requests from here for now. Try again in an hour. | GitHub counts requests without an account. Wait, or use a folder |
+
+## Themes, effects and bubbles
+
+### It is installed, but nothing looks different
+Installing isn’t using. Open it in **Installed** and press **Use**.
+
+### An effect can’t be seen
+Look at **Strength** in **Settings**, **Look**, **Effect over the terminal**. A layer with the colour `bg` can’t be seen on the background either.
+
+### The colours in the terminal are wrong
+Some programs bring their own colours instead of the 16 of the theme. Look in the settings of that program for “terminal colours” or “ANSI”.
+
+### The colours on another device are older
+That browser gets the new ones when it reaches Paddock again. Reload the page.
+
+## Plugins
+
+### It isn’t in the status bar
+- The status bar is only on computers, not on phones.
+- Is the plugin on? Look at its switch in **Settings**, **General**, **Paddock**, **Plugins**.
+- Does it say “Something went wrong in it: …” there? That is a mistake in the plugin. Tell its author.
+
+### Its scripts don’t run
+Look at **Last runs** below it in **Plugins**.
+
+- “No device ticked: its scripts run nowhere”: press **Devices** and tick one.
+- “its address changed, so tick it again”: the device has another address than when you ticked it. Paddock asks again, because it could be another computer.
+- A run with an error shows what the script said. Often the program it needs isn’t on that device.
+- After 3 failures it waits longer each time, up to an hour.
+
+[All messages of scripts](../scripts/#when-something-is-wrong).
+
+### No notification comes
+Notifications come where you let agents message you. Look at **Notifications** in **Settings**, **General**, on that device. A plugin can send 4 an hour, and the same words once an hour.
+
+### It was switched off by itself
+The Hub took it off. The reason is on its page in **Installed**. You can remove it there.
+
+### Refresh finds nothing new
+Paddock reads the file it was added from. Did you save it there? When the device has another address now, or the file moved, it asks where the file is.
+
+## While making a plugin
+
+| What you see | What to do |
+|---|---|
+| This isn’t a Paddock plugin: it doesn’t begin with a paddock-plugin comment. | Nothing may stand before the comment |
+| The paddock-plugin comment at the top isn’t valid JSON. | Names and texts need straight quotes, and there is no comma after the last entry |
+| This Paddock doesn’t know “…” in the paddock-plugin comment. | Correct the name. [All names](../api/#the-header) |
+| “may” can only have: …. | Check the spelling: it is `tabs:own` |
+| “internet” must be at most 10 full host names, such as api.github.com. | No `https://`, no path, no port |
+| await is only valid in async functions | The code is a plain script. Put it in an `async` function |
+| A request to the internet fails | The host isn’t in `internet`, or it doesn’t allow other origins (CORS). The browser’s console says which |
+| This plugin may not do that: add "…" to "may". | Add it, and say why in `paddock.json` |
+
+## Still stuck?
+Ask on GitHub, with what you did, what you saw and your version of Paddock: [Paddock](https://github.com/craftpip/paddock/issues) for the program, [Paddock Hub](https://github.com/craftpip/paddock-hub/issues) for this website and its items. Look over your text first: leave out keys, addresses and names of devices.

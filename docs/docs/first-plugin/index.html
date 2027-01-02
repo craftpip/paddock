@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-2Aw68rNacdnWOm6JUZSQlQISGb+T1ht4o2Dqn+/Py7s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://craftpip.github.io; font-src 'self'; connect-src 'self' https://craftpip.github.io; form-action 'self'; base-uri 'none'">
+<title>Your first plugin: Paddock docs</title>
+<meta name="description" content="A plugin that shows which agents wait for you, in four small steps.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#202124" media="(prefers-color-scheme:dark)">
+<meta property="og:title" content="Your first plugin: Paddock docs"><meta property="og:description" content="A plugin that shows which agents wait for you, in four small steps."><meta property="og:image" content="https://paddock.prrr.in/img/og.png"><meta name="twitter:card" content="summary_large_image"><meta property="og:url" content="https://paddock.prrr.in/docs/first-plugin/"><link rel="canonical" href="https://paddock.prrr.in/docs/first-plugin/">
+<link rel="icon" href="../../img/icon.png?v=fb267350"><link rel="alternate" type="text/plain" href="index.txt">
+<link rel="preload" href="../../font/google-sans-flex.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="../../font/roboto.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../css/site.css?v=18bbf569"><link rel="stylesheet" href="../../css/hub.css?v=f611000b"><link rel="stylesheet" href="../../css/docs.css?v=249acf39"><link rel="preload" href="../../font/roboto-mono.woff2" as="font" type="font/woff2" crossorigin>
+<script src="../../js/shade.js?v=b3b50177"></script>
+<script type="importmap">{"imports":{"../../js/bench.js":"../../js/bench.js?v=c765bfba","../../js/bubbles.js":"../../js/bubbles.js?v=f0d22bf4","../../js/cards.js":"../../js/cards.js?v=11ca0c9f","../../js/config.js":"../../js/config.js?v=b24229cc","../../js/docs.js":"../../js/docs.js?v=2ee4b807","../../js/draw.js":"../../js/draw.js?v=a1b57470","../../js/first.js":"../../js/first.js?v=b97cf68d","../../js/format.js":"../../js/format.js?v=6af6cbd4","../../js/hub.js":"../../js/hub.js?v=1e3f5f4d","../../js/item.js":"../../js/item.js?v=0cbd8b81","../../js/make-bubble.js":"../../js/make-bubble.js?v=cd52c27c","../../js/make-theme.js":"../../js/make-theme.js?v=130c8897","../../js/maker.js":"../../js/maker.js?v=1ee6fd81","../../js/old.js":"../../js/old.js?v=091d3dcc","../../js/page.js":"../../js/page.js?v=56b53860","../../js/publish.js":"../../js/publish.js?v=a2282acf","../../js/search.js":"../../js/search.js?v=886dfa20","../../js/shade.js":"../../js/shade.js?v=b3b50177","../../js/toc.js":"../../js/toc.js?v=6e49e431"}}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="bar" id="bar"><button type="button" class="ic needsJs" id="menu" aria-label="Menu" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button><a class="name" href="../../"><img src="../../img/icon.png?v=fb267350" width="28" height="28" alt="">Paddock</a><nav class="links" aria-label="Main"><a href="../../">Overview</a><a href="../../gallery/">Gallery</a><a href="../../hub/">Hub</a><a href="../../docs/" aria-current="page">Docs</a><a href="../../#install">Install</a></nav><button type="button" class="find0 needsJs" id="finder" aria-haspopup="dialog" aria-label="Search the docs and the Hub" aria-keyshortcuts="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.300 15.300L20.500 20.500"/></svg><span>Search</span><kbd>/</kbd></button><button type="button" class="ic needsJs" id="shade" aria-label="Dark or light"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a8.500 8.500 0 1 0 0 17z"/><path d="M12 3.500a8.500 8.500 0 0 1 0 17" class="line"/></svg></button></header>
+<main id="main" tabindex="-1">
+<div class="docs"><div class="side"><nav class="docNav" aria-label="Docs"><p id="g0">Use Paddock</p><ul aria-labelledby="g0"><li><a href="../../docs/">Overview</a></li><li><a href="../../docs/start/">Using Paddock</a></li><li><a href="../../docs/agents/">Working with agents</a></li><li><a href="../../docs/safe/">Running it safely</a></li><li><a href="../../docs/new/">What’s new</a></li></ul><p id="g1">The Hub</p><ul aria-labelledby="g1"><li><a href="../../docs/hub/">What the Hub is</a></li><li><a href="../../docs/install/">Install, update and remove</a></li></ul><p id="g2">Make your own</p><ul aria-labelledby="g2"><li><a href="../../docs/first-theme/">Your first theme</a></li><li><a href="../../docs/first-effect/">Your first effect</a></li><li><a href="../../docs/first-bubble/">Your first bubble</a></li><li><a href="../../docs/first-plugin/" aria-current="page">Your first plugin</a></li><li><a href="../../docs/testing/">Testing at home</a></li></ul><p id="g3">Share it</p><ul aria-labelledby="g3"><li><a href="../../docs/sharing/">Sharing on the Hub</a></li><li><a href="../../docs/review/">How review works</a></li></ul><p id="g4">Reference</p><ul aria-labelledby="g4"><li><a href="../../docs/paddock-json/">paddock.json</a></li><li><a href="../../docs/themes/">The theme file</a></li><li><a href="../../docs/effects/">The effect file</a></li><li><a href="../../docs/bubbles/">The bubble file</a></li><li><a href="../../docs/permissions/">Permissions</a></li><li><a href="../../docs/api/">The plugin API</a></li><li><a href="../../docs/scripts/">Scripts and jobs</a></li><li><a href="../../docs/plugins/">The plugin guide</a></li></ul><p id="g5">Help</p><ul aria-labelledby="g5"><li><a href="../../docs/faq/">Questions and answers</a></li><li><a href="../../docs/troubleshooting/">Troubleshooting</a></li></ul></nav></div>
+<article><nav class="crumbs" aria-label="Where you are"><ol><li><a href="../../">Paddock</a></li><li><a href="../../docs/">Docs</a></li><li>Make your own</li><li><span aria-current="page">Your first plugin</span></li></ol></nav>
+<h1>Your first plugin</h1>
+<p class="lead">A plugin that shows which agents wait for you, in four small steps.</p>
+<div class="box first" role="note"><p><strong>What you need first:</strong> a little JavaScript, a text editor, and a version of Paddock with plugins: the next one. No build step and no other program.</p></div>
+<details class="onPage"><summary>On this page</summary><nav class="toc" aria-label="On this page"><ul><li><a href="#1-the-smallest-plugin">1. The smallest plugin</a></li><li><a href="#2-add-it">2. Add it</a></li><li><a href="#3-ask-for-what-it-needs">3. Ask for what it needs</a></li><li><a href="#4-update-it">4. Update it</a></li><li><a href="#5-make-it-an-item">5. Make it an item</a></li><li><a href="#when-it-doesn-t-work">When it doesn’t work</a></li><li><a href="#next">Next</a></li></ul></nav></details>
+<p>A plugin is one JavaScript file. You will make Waiting: it counts in the status bar how many agents ask you something, and lists them in a panel. A press on one brings its tab to the front.</p>
+<div class="box tip" role="note"><p><strong>Tip:</strong> You can also let a coding agent write a plugin. Give it the address of <a href="../plugins/index.txt">the plugin guide as text</a> and say what you want. Doing one yourself first makes it easier to read what it wrote.</p></div>
+<div class="h"><h2 id="1-the-smallest-plugin">1. The smallest plugin</h2><a href="#1-the-smallest-plugin" aria-label="Link to “1. The smallest plugin”">#</a></div>
+<p>A plugin begins with a comment that says what it is, in JSON. Below that comes its code. Everything it does with Paddock goes through the object <code>paddock</code>.</p>
+<div class="code"><div class="codeTop"><span>Terminal</span><button type="button" class="copy needsJs">Copy</button></div><pre tabindex="0"><code>mkdir -p ~/paddock-plugins/waiting</code></pre></div>
+<div class="code"><div class="codeTop"><span>waiting.js</span><button type="button" class="copy needsJs" aria-label="Copy waiting.js">Copy</button></div><pre tabindex="0"><code><span class="cr">/* paddock-plugin
+{ &#34;id&#34;: &#34;waiting&#34;, &#34;name&#34;: &#34;Waiting&#34;, &#34;version&#34;: &#34;0.1.0&#34;, &#34;api&#34;: 2, &#34;by&#34;: &#34;Your name&#34;,
+  &#34;about&#34;: &#34;Shows which agents wait for an answer.&#34; } */</span>
+
+paddock.command({ id: <span class="cs">'hi'</span>, title: <span class="cs">'Say hello'</span>, run: () =&#62; paddock.toast(<span class="cs">'Hello'</span>) });</code></pre></div>
+<p>Save it as <code>~/paddock-plugins/waiting/waiting.js</code>.</p>
+<div class="h"><h2 id="2-add-it">2. Add it</h2><a href="#2-add-it" aria-label="Link to “2. Add it”">#</a></div>
+<ol><li>In Paddock, open <strong>Settings</strong>, <strong>General</strong>, <strong>Paddock</strong>, <strong>Plugins</strong>.</li><li>Under <strong>Your own</strong>, type <code>~/paddock-plugins/waiting/waiting.js</code>. That is a path on the device of the tab in front.</li><li>Press <strong>Add</strong>. Paddock shows what it asks for: <strong>None</strong>. Press <strong>Add plugin</strong>.</li><li>Press <code>Ctrl+P</code> and type <code>hello</code>. Press the command, and “Waiting: Hello” comes up.</li></ol>
+<div class="h"><h2 id="3-ask-for-what-it-needs">3. Ask for what it needs</h2><a href="#3-ask-for-what-it-needs" aria-label="Link to “3. Ask for what it needs”">#</a></div>
+<p>To know which agents wait, the plugin has to see your tabs. That is the permission <code>tabs</code>. Put the whole plugin in place of the first one:</p>
+<div class="code"><div class="codeTop"><span>waiting.js</span><button type="button" class="copy needsJs" aria-label="Copy waiting.js">Copy</button></div><pre tabindex="0"><code><span class="cr">/* paddock-plugin
+{ &#34;id&#34;: &#34;waiting&#34;, &#34;name&#34;: &#34;Waiting&#34;, &#34;version&#34;: &#34;1.0.0&#34;, &#34;api&#34;: 2, &#34;by&#34;: &#34;Your name&#34;,
+  &#34;about&#34;: &#34;Shows which agents wait for an answer.&#34;, &#34;may&#34;: [&#34;tabs&#34;] } */</span>
+
+<span class="ck">const</span> list = document.createElement(<span class="cs">'div'</span>);
+document.body.append(list); <span class="cr">// document.body is the plugin's own panel</span>
+
+<span class="ck">const</span> count = paddock.status({ id: <span class="cs">'count'</span>, text: <span class="cs">'0 waiting'</span>, title: <span class="cs">'Show who waits'</span>, run: open });
+paddock.command({ id: <span class="cs">'open'</span>, title: <span class="cs">'Waiting'</span>, hint: <span class="cs">'Agents that ask something'</span>, run: open });
+
+<span class="ck">async</span> <span class="ck">function</span> open() {
+  <span class="ck">await</span> draw();
+  <span class="ck">await</span> paddock.panel.open(<span class="cs">'Waiting'</span>);
+}
+
+<span class="ck">async</span> <span class="ck">function</span> draw() {
+  <span class="ck">const</span> waiting = (<span class="ck">await</span> paddock.tabs()).filter((tab) =&#62; tab.asks);
+  count.set({ text: <span class="cs">`${waiting.length} waiting`</span> });
+  list.replaceChildren(...waiting.map(row));
+  <span class="ck">if</span> (!waiting.length) list.textContent = <span class="cs">'Nobody waits for you.'</span>;
+}
+
+<span class="ck">function</span> row(tab) {
+  <span class="ck">const</span> button = document.createElement(<span class="cs">'button'</span>);
+  button.style.cssText = <span class="cs">'display:block;width:100%;margin-bottom:8px;text-align:left'</span>;
+  button.textContent = <span class="cs">`${tab.name}, on ${tab.deviceName}`</span>; <span class="cr">// textContent, never innerHTML</span>
+  button.onclick = () =&#62; paddock.show(tab.id);
+  <span class="ck">return</span> button;
+}
+
+paddock.on(<span class="cs">'asks'</span>, draw);  <span class="cr">// an agent asks something</span>
+paddock.on(<span class="cs">'front'</span>, draw); <span class="cr">// another tab came to the front</span>
+setInterval(draw, <span class="cn0">10000</span>);  <span class="cr">// and every 10 seconds, for what was answered meanwhile</span>
+draw();</code></pre></div>
+<p>What is new in it:</p>
+<ul><li><code>&#34;may&#34;: [&#34;tabs&#34;]</code> in the header. Without it, <code>paddock.tabs()</code> fails with “This plugin may not do that: add &#34;tabs&#34; to &#34;may&#34;.”</li><li><code>paddock.status</code> puts a text in the status bar. What it returns can change it later, with <code>set</code>.</li><li><code>paddock.panel.open</code> shows the plugin’s own page as a tab in the panel at the right.</li><li><code>paddock.on</code> calls your function when something happens.</li></ul>
+<div class="box warning" role="note"><p><strong>Warning:</strong> Names of tabs, and everything from a terminal or the internet, can hold anything. Put them in the page with <code>textContent</code>, never with <code>innerHTML</code>.</p></div>
+<div class="h"><h2 id="4-update-it">4. Update it</h2><a href="#4-update-it" aria-label="Link to “4. Update it”">#</a></div>
+<p>Save the file, then press <strong>Refresh</strong> beside the plugin in <strong>Plugins</strong>. Because the new version asks for something, Paddock shows that and waits for your yes.</p>
+<p>Now let an agent ask you something. The status bar says “1 waiting”. On a phone there is no status bar: open Waiting with the command.</p>
+<div class="h"><h2 id="5-make-it-an-item">5. Make it an item</h2><a href="#5-make-it-an-item" aria-label="Link to “5. Make it an item”">#</a></div>
+<p>To install it as others will, and to share it later, it needs a <code>paddock.json</code> beside it. <code>why</code> says for each permission why you need it:</p>
+<div class="code"><div class="codeTop"><span>paddock.json</span><button type="button" class="copy needsJs" aria-label="Copy paddock.json">Copy</button></div><pre tabindex="0"><code>{
+  <span class="cs">&#34;paddock&#34;</span>: <span class="cn0">1</span>,
+  <span class="cs">&#34;type&#34;</span>: <span class="cs">&#34;plugin&#34;</span>,
+  <span class="cs">&#34;id&#34;</span>: <span class="cs">&#34;waiting&#34;</span>,
+  <span class="cs">&#34;name&#34;</span>: <span class="cs">&#34;Waiting&#34;</span>,
+  <span class="cs">&#34;version&#34;</span>: <span class="cs">&#34;1.0.0&#34;</span>,
+  <span class="cs">&#34;about&#34;</span>: <span class="cs">&#34;Shows which agents wait for an answer.&#34;</span>,
+  <span class="cs">&#34;file&#34;</span>: <span class="cs">&#34;waiting.js&#34;</span>,
+  <span class="cs">&#34;licence&#34;</span>: <span class="cs">&#34;MIT&#34;</span>,
+  <span class="cs">&#34;tags&#34;</span>: [<span class="cs">&#34;agents&#34;</span>],
+  <span class="cs">&#34;why&#34;</span>: { <span class="cs">&#34;tabs&#34;</span>: <span class="cs">&#34;To see which agents ask something, and to bring that tab to the front.&#34;</span> }
+}</code></pre></div>
+<p><code>id</code> and <code>version</code> have to be the same as in the plugin’s header. Then give the folder <code>~/paddock-plugins/waiting</code> under <strong>Install your own</strong>, as in <a href="../testing/">testing at home</a>.</p>
+<div class="h"><h2 id="when-it-doesn-t-work">When it doesn’t work</h2><a href="#when-it-doesn-t-work" aria-label="Link to “When it doesn’t work”">#</a></div>
+<ul><li>Open <strong>Plugins</strong>. A mistake in the code is shown there: “Something went wrong in it: …”.</li><li>Nothing there? Open the browser’s own console. The plugin is a page of its own inside Paddock’s page.</li><li>Each refused call is an error with a <code>message</code> that says why. Catch it where that can happen.</li></ul>
+<div class="h"><h2 id="next">Next</h2><a href="#next" aria-label="Link to “Next”">#</a></div>
+<ul><li><a href="../api/">The plugin API</a>, call by call</li><li><a href="../scripts/">Scripts and jobs</a>, for a plugin that reads something on your devices</li><li><a href="../permissions/">Permissions</a>, and which one to take</li></ul>
+<nav class="pager" aria-label="Previous and next page"><a href="../../docs/first-bubble/"><small>Previous</small><b>Your first bubble</b></a><a class="next" href="../../docs/testing/"><small>Next</small><b>Testing at home</b></a></nav>
+<p class="last"><span>Last updated <time datetime="2027-01-02">2 January 2027</time></span><a href="index.txt">This page as plain text</a><a href="https://github.com/craftpip/paddock/issues/new?title=Docs%3A%20Your%20first%20plugin">Report a mistake</a></p></article>
+<aside class="right"><nav class="toc" id="toc" aria-labelledby="tocName"><p id="tocName">On this page</p><ul><li><a href="#1-the-smallest-plugin">1. The smallest plugin</a></li><li><a href="#2-add-it">2. Add it</a></li><li><a href="#3-ask-for-what-it-needs">3. Ask for what it needs</a></li><li><a href="#4-update-it">4. Update it</a></li><li><a href="#5-make-it-an-item">5. Make it an item</a></li><li><a href="#when-it-doesn-t-work">When it doesn’t work</a></li><li><a href="#next">Next</a></li></ul></nav></aside></div>
+</main>
+<footer><div class="in foot"><div><p>Paddock</p><a href="../../">Overview</a><a href="../../gallery/">Gallery</a><a href="../../#install">Install</a><a href="../../docs/new/">What’s new</a><a href="https://github.com/craftpip/paddock">Paddock on GitHub</a></div><div><p>Docs</p><a href="../../docs/start/">Using Paddock</a><a href="../../docs/agents/">Working with agents</a><a href="../../docs/safe/">Running it safely</a><a href="../../docs/troubleshooting/">Troubleshooting</a><a href="../../docs/faq/">Questions</a></div><div><p>Hub</p><a href="../../hub/?kind=theme">Themes</a><a href="../../hub/?kind=bubble">Bubbles</a><a href="../../hub/?kind=effect">Effects</a><a href="../../hub/?kind=plugin">Plugins</a><a href="../../hub/make/">Make something</a><a href="../../hub/publish/">Publish</a><a data-support hidden>Support Paddock</a></div></div><div class="in footEnd">Free and open source, MIT licence. Everything on the Hub is free too.</div></footer>
+<script type="module" src="../../js/page.js?v=56b53860"></script><script type="module" src="../../js/docs.js?v=2ee4b807"></script>
+</body>
+</html>
